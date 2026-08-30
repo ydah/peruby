@@ -59,6 +59,27 @@ class ConvTest < Minitest::Test
     end
   end
 
+  def test_reference_overloads_and_regexp_flags_cover_conversion_branches
+    runtime = Object.new
+    responses = { 'bool' => [true, 0], '0+' => [true, '4'], '""' => [true, 'shown'] }
+    runtime.define_singleton_method(:overloaded) { |_value, operator| responses.fetch(operator, [false, nil]) }
+    reference = Peruby::Ref.new(Peruby::Scalar.new(1))
+    reference.runtime = runtime
+
+    refute Peruby::Conv.truthy?(reference)
+    assert_equal 4, Peruby::Conv.to_num(reference)
+    assert_equal 'shown', Peruby::Conv.to_str(reference)
+
+    responses.clear
+    assert Peruby::Conv.truthy?(reference)
+    assert_kind_of Integer, Peruby::Conv.to_num(reference)
+    assert_match(/SCALAR\(0x/, Peruby::Conv.to_str(reference))
+
+    assert_equal '(?^:x)', Peruby::Conv.to_str(Peruby::Ref.new(/x/))
+    flags = Regexp::IGNORECASE | Regexp::MULTILINE | Regexp::EXTENDED
+    assert_equal '(?^isx:x)', Peruby::Conv.to_str(Peruby::Ref.new(Regexp.new('x', flags)))
+  end
+
   def test_more_than_two_hundred_conversion_cases
     cases = (-100..100).to_a
 
