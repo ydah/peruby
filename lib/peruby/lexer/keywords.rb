@@ -27,7 +27,7 @@ module Peruby
       ].freeze
 
       FUNC0 = %w[caller eof getlogin getppid getpwnam time times wantarray].freeze
-      SPECIAL_VARIABLES = ['_', '@', '!', '/', '\\', ',', '"', ';', '.', '0', '?', '^W', '^O', ']', '[',
+      SPECIAL_VARIABLES = ['_', '@', '!', '/', '\\', ',', '"', ';', '.', '0', '?', '$', '^W', '^O', ']', '[',
                            '+', '-', '`', "'", '&'].freeze
 
       module_function
@@ -40,7 +40,7 @@ module Peruby
         return RESERVED[word] if RESERVED.key?(word)
         return :NAMED_UNARY if NAMED_UNARY.include?(word)
         return :LISTOP if LISTOP.include?(word)
-        return :FUNC0 if FUNC0.include?(word)
+        return :FUNC if FUNC0.include?(word)
 
         nil
       end

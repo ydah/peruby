@@ -16,6 +16,7 @@ module Peruby
         [literal.start_with?('v') ? :VERSION : :NUMBER, value]
       end
 
+      # rubocop:disable-next Metrics/AbcSize
       def scan_variable
         sigil = current
         return unless SIGILS.key?(sigil)
@@ -26,6 +27,8 @@ module Peruby
         advance(sigil)
         return scan_braced_dereference(sigil, start) if current == '{' && SIGILS.key?(@source[@index + 1])
         return scan_braced_variable(sigil, start) if current == '{'
+        return finish_variable(sigil, start, advance('$') && '$') if sigil == '$' && current == '$' &&
+                                                                     !@source[@index + 1].to_s.match?(/[\w$]/)
 
         advance('$') while current == '$'
         advance('#') if sigil == '$' && current == '#'
@@ -67,7 +70,7 @@ module Peruby
 
       def variable_type(sigil, literal)
         return :ARRAY_LAST if literal.start_with?('$#')
-        return :SPECIAL_VAR if literal.match?(%r{\A\$[\d_@!/\\,";.?^`'&+-]})
+        return :SPECIAL_VAR if literal == '$$' || literal.match?(%r{\A\$[\d_@!/\\,";.?^`'&+-]})
         return :SCALAR_DEREF if literal.start_with?('$$')
         return dereference_type(sigil) if literal[1] == '$'
 

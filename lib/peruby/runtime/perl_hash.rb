@@ -5,9 +5,10 @@ module Peruby
   class PerlHash
     attr_reader :cells
 
-    def initialize(cells = {})
+    def initialize(cells = {}, &on_set)
       @cells = cells
       @iterator = 0
+      @on_set = on_set
     end
 
     def fetch(key)
@@ -18,7 +19,7 @@ module Peruby
       key = key.to_s
       unless @cells.key?(key)
         @iterator = 0
-        @cells[key] = Scalar.new
+        @cells[key] = Scalar.new { |value| @on_set&.call(key, value) }
       end
       @cells[key]
     end

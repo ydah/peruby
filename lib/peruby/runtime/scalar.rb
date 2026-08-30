@@ -5,14 +5,16 @@ module Peruby
   class Scalar
     attr_accessor :value, :pos
 
-    def initialize(value = nil)
+    def initialize(value = nil, &on_set)
       @value = value
+      @on_set = on_set
     end
 
     alias get value
 
     def set(value)
       @value = value
+      @on_set&.call(value)
       self
     end
 

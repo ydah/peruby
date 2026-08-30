@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'test_helper'
+require 'rbconfig'
 
 class BuiltinIntegrationTest < Minitest::Test
   def output(source)
@@ -42,5 +43,20 @@ class BuiltinIntegrationTest < Minitest::Test
   def test_numeric_and_pack_builtins
     assert_equal '3:4:255:8', output('print int(3.9),":",sqrt(16),":",hex("ff"),":",oct("10");')
     assert_equal '4142', output('print unpack("H*",pack("A2","AB"));')
+    assert_equal '4:123:1', output('my @t=times; print scalar(@t),":",srand(123),":",getppid>0;')
+    assert_match(/\A9:70:.*1970\z/, output('my @t=localtime(0); print scalar(@t),":",$t[5],":",scalar(localtime(0));'))
+  end
+
+  def test_process_status_fork_exec_and_signals
+    assert_equal '1792', output("system(#{RbConfig.ruby.inspect},\"-e\",\"exit 7\"); print $?;")
+    source = <<~PERL
+      my $pid=fork;
+      if ($pid) { my $got=waitpid($pid,0); print $got==$pid,":",$?; }
+      else { exec(#{RbConfig.ruby.inspect},"-e","exit 7"); }
+    PERL
+    assert_equal '1:1792', output(source)
+    assert_equal 'S', output('sub caught { print "S"; } $SIG{USR1}=\&caught; kill("USR1",$$); sleep(0.01);')
+  ensure
+    Signal.trap('USR1', 'DEFAULT')
   end
 end

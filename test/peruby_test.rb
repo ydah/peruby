@@ -70,6 +70,13 @@ class PerubyTest < Minitest::Test
     assert_match(/Execution of -e aborted due to compilation errors\./, error.string)
   end
 
+  def test_cli_exit_status_runs_end_phase
+    output = StringIO.new
+
+    assert_equal 7, Peruby::CLI.run(['-e', 'END { print "done"; } exit 7;'], out: output)
+    assert_equal 'done', output.string
+  end
+
   def test_cli_adds_module_search_path
     Dir.mktmpdir do |directory|
       File.write(File.join(directory, 'Example.pm'), 'package Example; print "M"; 1;')

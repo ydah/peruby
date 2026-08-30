@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require 'English'
+
 module Peruby
   module Op
     # Standard-library-backed Perl built-ins that do not need custom syntax.
@@ -10,8 +12,9 @@ module Peruby
         length substr index rindex uc lc ucfirst lcfirst reverse join sprintf
         chomp chop chr ord quotemeta pop shift unshift splice keys values each sort defined scalar wantarray
         abs int sqrt sin
-        cos atan2 exp log hex oct rand srand time localtime gmtime sleep pack unpack mkdir rmdir unlink rename link
-        symlink readlink truncate system warn die sum min max minstr maxstr
+        cos atan2 exp log hex oct rand srand time localtime gmtime sleep times pack unpack mkdir rmdir unlink rename
+        link
+        symlink readlink truncate system exec fork wait waitpid kill exit getppid warn die sum min max minstr maxstr
         plan ok is isnt like is_deeply pass fail subtest done_testing diag
         blessed reftype refaddr weaken dualvar looks_like_number floor ceil fmod strftime Dumper
         basename dirname catfile catdir rel2abs getcwd abs_path mkpath rmtree encode_json decode_json
@@ -116,12 +119,13 @@ module Peruby
         when 'hex' then Conv.to_str(args[0]).to_i(16)
         when 'oct' then Conv.to_str(args[0]).to_i(8)
         when 'rand' then rand(args[0] ? Conv.to_num(args[0]) : 1.0)
-        when 'srand' then srand(args[0] && Conv.to_num(args[0]).to_i)
+        when 'srand' then seed_random(args[0])
         when 'time' then Time.now.to_i
         when 'localtime', 'gmtime' then time_parts(args[0], utc: @name == 'gmtime', context:)
         when 'sleep' then sleep(Conv.to_num(args[0] || 0))
+        when 'times' then process_times(context)
         when 'pack' then list_values(env).drop(1).pack(Conv.to_str(args[0]))
-        when 'unpack' then Conv.to_str(args[1]).unpack(Conv.to_str(args[0]))
+        when 'unpack' then unpack_values(args, context)
         when 'keys', 'values' then hash_values(env, @name)
         when 'each' then hash_each(env, context)
         when 'sort' then list_values(env).sort_by { |value| Conv.to_str(value) }
@@ -150,7 +154,13 @@ module Peruby
         when 'mkdir', 'rmdir', 'unlink', 'truncate' then file_operation(args)
         when 'rename', 'link', 'symlink' then File.public_send(@name, *args.map { |value| Conv.to_str(value) }) && 1
         when 'readlink' then File.readlink(Conv.to_str(args[0]))
-        when 'system' then system(*list_values(env).map { |value| Conv.to_str(value) }) ? 1 : ''
+        when 'system' then run_system(env)
+        when 'exec' then Process.exec(*list_values(env).map { |value| Conv.to_str(value) })
+        when 'fork' then fork_process(env)
+        when 'wait', 'waitpid' then wait_process(env, args)
+        when 'kill' then Process.kill(args.shift, *args.map { |value| Conv.to_num(value).to_i })
+        when 'exit' then raise PerlExit, Conv.to_num(args[0] || 0).to_i
+        when 'getppid' then Process.ppid
         when 'warn' then warn_message(env)
         when 'die' then env.runtime.die(list_values(env), file: @file, line: @line)
         end
@@ -258,6 +268,48 @@ module Peruby
         daylight = time.dst? ? 1 : 0
         [time.sec, time.min, time.hour, time.day, time.month - 1, time.year - 1900,
          time.wday, time.yday - 1, daylight]
+      end
+
+      def seed_random(value)
+        seed = value.nil? ? Random.new_seed : Conv.to_num(value).to_i
+        Kernel.srand(seed)
+        seed
+      end
+
+      def process_times(context)
+        times = Process.times
+        values = [times.utime, times.stime, times.cutime, times.cstime]
+        context == :list ? values : values.first
+      end
+
+      def unpack_values(args, context)
+        values = Conv.to_str(args[1]).unpack(Conv.to_str(args[0]))
+        context == :list ? values : values.first
+      end
+
+      def run_system(env)
+        result = Kernel.system(*list_values(env).map { |value| Conv.to_str(value) })
+        status = result.nil? ? -1 : $CHILD_STATUS.to_i
+        env.fetch(:scalar, '?').set(status)
+        status
+      end
+
+      def fork_process(env)
+        pid = Process.fork
+        env.fetch(:scalar, '$').set(Process.pid) unless pid
+        pid || 0
+      end
+
+      def wait_process(env, args)
+        pid = if @name == 'wait'
+                Process.wait
+              else
+                Process.waitpid(Conv.to_num(args[0]).to_i, Conv.to_num(args[1] || 0).to_i)
+              end
+        env.fetch(:scalar, '?').set($CHILD_STATUS.to_i)
+        pid
+      rescue Errno::ECHILD
+        -1
       end
 
       def hash_values(env, name)

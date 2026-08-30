@@ -26,6 +26,8 @@ module Peruby
       @phases = Hash.new { |phases, name| phases[name] = [] }
       @warnings = Set.new
       @warning_switch = @stash.glob('^W').scalar
+      @stash.glob('$').scalar.set(Process.pid)
+      @stash.glob('SIG').hash = PerlHash.new { |name, value| install_signal(name, value) }
       @stash.glob('"').scalar.set(' ')
       @stash.glob(',').scalar.set(nil)
       @stash.glob('\\').scalar.set(nil)
@@ -177,6 +179,17 @@ module Peruby
     def shutdown
       run_phase(:end, reverse: true)
       @objects.each_key { |reference| destroy(reference) }
+    end
+
+    def install_signal(name, value)
+      return if %w[__DIE__ __WARN__].include?(name)
+
+      handler = value.is_a?(Ref) && value.kind == 'CODE' ? value.target : value
+      return Signal.trap(name, handler || 'DEFAULT') unless handler.is_a?(Code)
+
+      Signal.trap(name) { call(handler, [Scalar.new(name)], :void) }
+    rescue ArgumentError => e
+      raise PerlError, e.message
     end
 
     def register_phase(kind, operation)
