@@ -38,4 +38,16 @@ class PerubyTest < Minitest::Test
       assert_match(/\[:binary, :\+/, output.string)
     end
   end
+
+  def test_cli_executes_code_and_checks_syntax
+    output = StringIO.new
+
+    assert_equal 0, Peruby::CLI.run(['-e', 'print "ok\\n";'], out: output)
+    assert_equal "ok\n", output.string
+
+    output.truncate(0)
+    output.rewind
+    assert_equal 0, Peruby::CLI.run(['-c', '-e', '1 + 1;'], out: output)
+    assert_equal "-e syntax OK\n", output.string
+  end
 end

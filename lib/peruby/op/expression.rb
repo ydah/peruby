@@ -1,0 +1,102 @@
+# frozen_string_literal: true
+
+module Peruby
+  module Op
+    # Unary scalar expression.
+    class Unary < Base
+      def initialize(operator, expression)
+        @operator = operator
+        @expression = expression
+      end
+
+      def run(env, context)
+        value = @expression.run(env, :scalar)
+        operations = { negate: -> { -Conv.to_num(value) }, positive: -> { Conv.to_num(value) },
+                       not: -> { Conv.truthy?(value) ? '' : 1 }, bit_not: -> { ~Conv.to_num(value).to_i } }
+        result = operations.fetch(@operator).call
+        context == :list ? [Scalar.new(result)] : result
+      end
+    end
+
+    # Arithmetic, comparison, and short-circuit binary expression.
+    class Binary < Base
+      OPERATIONS = {
+        :+ => ->(left, right) { Conv.norm_int(Conv.to_num(left) + Conv.to_num(right)) },
+        :- => ->(left, right) { Conv.norm_int(Conv.to_num(left) - Conv.to_num(right)) },
+        :* => ->(left, right) { Conv.norm_int(Conv.to_num(left) * Conv.to_num(right)) },
+        divide: ->(left, right) { Conv.to_num(left).fdiv(Conv.to_num(right)) },
+        modulo: ->(left, right) { Conv.to_num(left) % Conv.to_num(right) },
+        pow: ->(left, right) { Conv.norm_int(Conv.to_num(left)**Conv.to_num(right)) },
+        concat: ->(left, right) { Conv.to_str(left) + Conv.to_str(right) },
+        repeat: ->(left, right) { Conv.to_str(left) * Conv.to_num(right).to_i }
+      }.freeze
+
+      def initialize(operator, left, right)
+        @operator = operator
+        @left = left
+        @right = right
+      end
+
+      def run(env, context)
+        result = if %i[and or defined_or].include?(@operator)
+                   short_circuit(env)
+                 else
+                   calculate(@left.run(env, :scalar), @right.run(env, :scalar))
+                 end
+        context == :list ? Array(result).map { |value| Scalar.new(value) } : result
+      end
+
+      private
+
+      def short_circuit(env)
+        left = @left.run(env, :scalar)
+        return Conv.truthy?(left) ? @right.run(env, :scalar) : left if @operator == :and
+        return Conv.truthy?(left) ? left : @right.run(env, :scalar) if @operator == :or
+
+        left.nil? ? @right.run(env, :scalar) : left
+      end
+
+      def calculate(left, right)
+        return OPERATIONS.fetch(@operator).call(left, right) if OPERATIONS.key?(@operator)
+        return compare(left, right) if @operator.to_s.start_with?('num_', 'str_')
+        return range(left, right) if @operator == :range
+
+        raise PerlError, "Unsupported binary operator #{@operator}"
+      end
+
+      def compare(left, right)
+        string = @operator.to_s.start_with?('str_')
+        comparison = string ? Conv.to_str(left) <=> Conv.to_str(right) : Conv.to_num(left) <=> Conv.to_num(right)
+        relation = @operator.to_s.delete_prefix('num_').delete_prefix('str_')
+        relations = { eq: comparison.zero?, ne: !comparison.zero?, lt: comparison.negative?, gt: comparison.positive?,
+                      le: comparison <= 0, ge: comparison >= 0, cmp: comparison }
+        perl_boolean(relations.fetch(relation.to_sym))
+      end
+
+      def perl_boolean(value)
+        return 1 if value == true
+        return '' if value == false
+
+        value
+      end
+
+      def range(left, right)
+        (Conv.to_num(left).to_i..Conv.to_num(right).to_i).to_a
+      end
+    end
+
+    # Lazy conditional expression.
+    class Ternary < Base
+      def initialize(condition, true_expression, false_expression)
+        @condition = condition
+        @true_expression = true_expression
+        @false_expression = false_expression
+      end
+
+      def run(env, context)
+        branch = Conv.truthy?(@condition.run(env, :scalar)) ? @true_expression : @false_expression
+        branch.run(env, context)
+      end
+    end
+  end
+end

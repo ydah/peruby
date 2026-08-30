@@ -14,6 +14,9 @@ require_relative 'peruby/op'
 require_relative 'peruby/lexer'
 require_relative 'peruby/node'
 require_relative 'peruby/parser'
+require_relative 'peruby/runtime'
+require_relative 'peruby/compiler'
+require_relative 'peruby/compile_unit'
 
 # Pure Ruby implementation of a Perl 5 interpreter.
 module Peruby; end

@@ -28,3 +28,7 @@ Metrics/CyclomaticComplexity:
 
 Metrics/PerceivedComplexity:
   Max: 12
+
+Lint/MissingSuper:
+  Exclude:
+    - "lib/peruby/op/**/*.rb"

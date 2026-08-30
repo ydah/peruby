@@ -20,7 +20,7 @@ module Peruby
       return dump_tokens if @dump_tokens
       return dump_ast if @dump_ast
 
-      raise CompileError, 'no program supplied'
+      execute
     rescue OptionParser::ParseError, CompileError => e
       warn e.message
       1
@@ -37,6 +37,9 @@ module Peruby
         end
         options.on('--dump-tokens', 'Print lexer tokens') { @dump_tokens = true }
         options.on('--dump-ast', 'Print the syntax tree') { @dump_ast = true }
+        options.on('-e CODE', 'Execute one line of program') { |code| @code = code }
+        options.on('-E CODE', 'Execute one line with features enabled') { |code| @code = code }
+        options.on('-c', 'Check syntax only') { @check = true }
       end
     end
 
@@ -49,6 +52,21 @@ module Peruby
     def dump_ast
       file = @argv.shift or raise CompileError, 'no program file supplied'
       @out.puts Parser.parse(File.read(file), file:).to_sexp.inspect
+      0
+    end
+
+    def execute
+      file = @code ? '-e' : @argv.shift
+      raise CompileError, 'no program supplied' unless file
+
+      source = @code || File.read(file)
+      unit = CompileUnit.new(runtime: Runtime.new(stdout: @out), file:)
+      operation = unit.compile(source)
+      if @check
+        @out.puts "#{file} syntax OK"
+      else
+        operation.run(unit.runtime.env, :void)
+      end
       0
     end
   end
