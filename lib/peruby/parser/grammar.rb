@@ -31,7 +31,8 @@ end
 
 def register_module_imports(module_name, imports)
   defaults = { 'Test::More' => %w[plan ok is isnt like is_deeply pass fail subtest done_testing diag],
-               'Test::Simple' => %w[plan ok], 'List::Util' => %w[sum min max minstr maxstr] }
+               'Test::Simple' => %w[plan ok], 'List::Util' => %w[sum min max minstr maxstr],
+               'Scalar::Util' => %w[blessed reftype refaddr weaken dualvar looks_like_number] }
   (imports.empty? ? defaults.fetch(module_name, []) : imports).each { |name| @known_subs[name] = :listop }
 end
 

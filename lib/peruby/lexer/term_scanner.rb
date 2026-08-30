@@ -113,6 +113,7 @@ module Peruby
 
       def transition_word(type)
         @indirect_print = false if type == :FILEHANDLE
+        @indirect_print = false if type == :FUNC
         if type == :SUB
           @sub_name_pending = true
           return @state.block!

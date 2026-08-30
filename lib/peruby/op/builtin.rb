@@ -1,5 +1,10 @@
 # frozen_string_literal: true
 
+require 'digest'
+require 'fileutils'
+require 'json'
+require 'pathname'
+
 module Peruby
   module Op
     # Standard-library-backed Perl built-ins that do not need custom syntax.
@@ -10,6 +15,9 @@ module Peruby
         cos atan2 exp log hex oct rand srand time localtime gmtime sleep pack unpack mkdir rmdir unlink rename link
         symlink readlink truncate system warn die sum min max minstr maxstr
         plan ok is isnt like is_deeply pass fail subtest done_testing diag
+        blessed reftype refaddr weaken dualvar looks_like_number floor ceil fmod strftime Dumper
+        basename dirname catfile catdir rel2abs getcwd abs_path mkpath rmtree encode_json decode_json
+        md5_hex sha1_hex sha256_hex dclone carp croak confess cluck
       ].freeze
 
       def self.supports?(name) = NAMES.include?(name)
@@ -71,6 +79,32 @@ module Peruby
         when 'done_testing' then env.runtime.test_builder.done_testing
         when 'subtest' then subtest(env, args)
         when 'diag' then env.runtime.stderr.puts("# #{Conv.to_str(args[0])}") && 1
+        when 'blessed' then args[0].is_a?(Ref) ? args[0].blessed.to_s : ''
+        when 'reftype' then args[0].is_a?(Ref) ? args[0].kind : ''
+        when 'refaddr' then args[0].is_a?(Ref) ? args[0].target.object_id : nil
+        when 'weaken' then args[0].is_a?(Ref) ? args[0].weaken! : nil
+        when 'dualvar' then Dualvar.new(Conv.to_num(args[0]), Conv.to_str(args[1]))
+        when 'looks_like_number' then Conv::NUM_RE.match?(Conv.to_str(args[0])) ? 1 : ''
+        when 'floor', 'ceil' then Conv.to_num(args[0]).public_send(@name)
+        when 'fmod' then Conv.to_num(args[0]) % Conv.to_num(args[1])
+        when 'strftime' then Time.at(Conv.to_num(args[1] || Time.now.to_i)).strftime(Conv.to_str(args[0]))
+        when 'Dumper' then deep_value(args[0]).inspect
+        when 'basename' then File.basename(Conv.to_str(args[0]))
+        when 'dirname' then File.dirname(Conv.to_str(args[0]))
+        when 'catfile', 'catdir' then File.join(*args.map { |value| Conv.to_str(value) })
+        when 'rel2abs' then File.expand_path(Conv.to_str(args[0]), Conv.to_str(args[1] || Dir.pwd))
+        when 'getcwd' then Dir.pwd
+        when 'abs_path' then File.realpath(Conv.to_str(args[0]))
+        when 'mkpath' then FileUtils.mkdir_p(Conv.to_str(args[0])).last
+        when 'rmtree' then FileUtils.rm_rf(Conv.to_str(args[0])).length
+        when 'encode_json' then JSON.generate(deep_value(args[0]))
+        when 'decode_json' then ruby_value(JSON.parse(Conv.to_str(args[0])))
+        when 'md5_hex' then Digest::MD5.hexdigest(Conv.to_str(args[0]))
+        when 'sha1_hex' then Digest::SHA1.hexdigest(Conv.to_str(args[0]))
+        when 'sha256_hex' then Digest::SHA256.hexdigest(Conv.to_str(args[0]))
+        when 'dclone' then ruby_value(deep_value(args[0]))
+        when 'carp', 'cluck' then env.runtime.stderr.puts(Conv.to_str(args[0])) && 1
+        when 'croak', 'confess' then raise PerlError, Conv.to_str(args[0])
         when 'hex' then Conv.to_str(args[0]).to_i(16)
         when 'oct' then Conv.to_str(args[0]).to_i(8)
         when 'rand' then rand(args[0] ? Conv.to_num(args[0]) : 1.0)
@@ -137,6 +171,17 @@ module Peruby
         raise PerlError, 'subtest requires a code reference' unless code.is_a?(Code)
 
         env.runtime.test_builder.subtest(Conv.to_str(args[0])) { env.runtime.call(code, [], :void) }
+      end
+
+      def ruby_value(value)
+        case value
+        when Array then Ref.new(PerlArray.new(value.map { |item| Scalar.new(ruby_value(item)) }))
+        when Hash
+          hash = PerlHash.new
+          value.each { |key, item| hash.slot(key).set(ruby_value(item)) }
+          Ref.new(hash)
+        else value
+        end
       end
 
       def substring(args)
@@ -299,7 +344,11 @@ module Peruby
 
     # Compile-time pragmas and registered core modules; loading expands in P12.
     class Use < Base
-      CORE = %w[strict warnings utf8 feature integer List::Util Test::More Test::Simple].freeze
+      CORE = %w[
+        strict warnings utf8 feature integer bytes vars lib parent base Exporter constant Carp Scalar::Util List::Util
+        POSIX Data::Dumper Test::Builder Test::More Test::Simple File::Basename File::Spec File::Path File::Temp Cwd
+        Getopt::Long JSON::PP Encode Time::HiRes Digest::MD5 Digest::SHA Storable Fcntl Errno overload
+      ].freeze
 
       def initialize(module_name, imports, disable)
         @module_name = module_name
