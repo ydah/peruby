@@ -69,6 +69,12 @@ module Peruby
     def compile_postfix(node) = Op::Postfix.new(node.operator, compile(node.expression))
     def compile_modifier_for(node) = Op::ModifierFor.new(compile(node.expression), compile(node.list))
     def compile_map(node) = Op::Map.new(compile(node.body), compile(node.list), node.grep)
+
+    def compile_sort(node)
+      comparator = node.comparator && compile_sort_comparator(node.comparator)
+      Op::Sort.new(comparator, compile(node.list), node.package)
+    end
+
     def compile_use(node) = Op::Use.new(node.module_name, node.imports, node.disable)
     def compile_require(node) = Op::Require.new(compile(node.expression))
     def compile_eval(node) = Op::Eval.new(compile(node.body), node.string, file: node.file)
@@ -162,5 +168,9 @@ module Peruby
     end
 
     def raw_dereference(node) = Op::Dereference.new(node.kind, node.name)
+
+    def compile_sort_comparator(comparator)
+      comparator.is_a?(String) ? comparator : compile(comparator)
+    end
   end
 end

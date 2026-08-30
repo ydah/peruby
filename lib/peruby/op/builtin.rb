@@ -279,7 +279,11 @@ module Peruby
       end
 
       def array_remove(env, name)
-        array = @arguments.first.lvalue(env, :scalar)
+        array = if @arguments.empty?
+                  env.fetch(:array, env.state_owner ? '_' : 'ARGV')
+                else
+                  @arguments.first.lvalue(env, :scalar)
+                end
         cell = name == 'pop' ? array.cells.pop : array.cells.shift
         cell&.get
       end
@@ -290,15 +294,18 @@ module Peruby
         array.size
       end
 
+      # rubocop:disable-next Metrics/AbcSize
       def array_splice(env, context)
         array = @arguments.first.lvalue(env, :scalar)
         args = scalar_values(env)
         offset = Conv.to_num(args[1] || 0).to_i
+        offset += array.size if offset.negative?
         length = args[2] ? Conv.to_num(args[2]).to_i : array.size - offset
+        length = array.size - offset + length if length.negative?
         replacement = @arguments.drop(3).flat_map { |arg| arg.argument_cells(env) }.map(&:copy)
         removed = array.cells.slice!(offset, length) || []
         array.cells.insert(offset, *replacement)
-        context == :list ? removed : removed.length
+        context == :list ? removed : removed.last&.get
       end
 
       def trim(env, name)

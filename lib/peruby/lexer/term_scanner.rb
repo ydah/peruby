@@ -3,7 +3,7 @@
 module Peruby
   class Lexer
     # Scans literals, variables, words, and quote-like terms.
-    module TermScanner
+    module TermScanner # rubocop:disable Metrics/ModuleLength
       private
 
       def scan_number
@@ -86,11 +86,55 @@ module Peruby
         advance(word)
         sub_name = @sub_name_pending
         type = sub_name ? :SUB_NAME : word_type(word)
+        expression = scan_map_expression(type)
+        return expression if expression
+
         @sub_name_pending = false
         @prototype_pending = sub_name && remaining.lstrip.start_with?('(')
+        if @sort_comparator_pending
+          type = :SORT_SUB if type == :FUNC
+          @sort_comparator_pending = false
+        end
         @after_arrow = false
         transition_word(type)
         [type, word]
+      end
+
+      def scan_map_expression(type)
+        return unless %i[MAP GREP].include?(type) && !remaining.lstrip.start_with?('{')
+
+        comma = top_level_comma(remaining)
+        return unless comma
+
+        source = remaining[0...comma].strip
+        advance(remaining[0..comma])
+        @indirect_print = false
+        @state.operator!
+        [type == :MAP ? :MAP_EXPR : :GREP_EXPR, source]
+      end
+
+      def top_level_comma(source)
+        brackets = []
+        quote = nil
+        escaped = false
+        source.each_char.with_index do |character, index|
+          if escaped
+            escaped = false
+          elsif character == '\\'
+            escaped = true
+          elsif quote
+            quote = nil if character == quote
+          elsif %w[' "].include?(character)
+            quote = character
+          elsif '([{'.include?(character)
+            brackets << character
+          elsif ')]}'.include?(character)
+            brackets.pop
+          elsif character == ',' && brackets.empty?
+            return index
+          end
+        end
+        nil
       end
 
       def scan_prototype
@@ -131,6 +175,7 @@ module Peruby
         :BAREWORD
       end
 
+      # rubocop:disable-next Metrics/AbcSize, Metrics/PerceivedComplexity
       def transition_word(type)
         @indirect_print = false if type == :FILEHANDLE
         @indirect_print = false if type == :FUNC
@@ -140,12 +185,17 @@ module Peruby
         end
         return @state.block! if %i[SUB_NAME ELSE DO BEGIN CHECK INIT END].include?(type)
         return remaining.lstrip.start_with?('{') ? @state.block! : @state.operator! if type == :EVAL
-        return remaining.lstrip.start_with?('{') ? @state.block! : @state.operator! if %i[MAP GREP SORT].include?(type)
+
+        if %i[MAP GREP SORT].include?(type)
+          @indirect_print = false
+          block = remaining.lstrip.start_with?('{')
+          @sort_comparator_pending = true if type == :SORT && !block
+          return block ? @state.block! : @state.operator!
+        end
 
         @condition_pending = true if %i[IF ELSIF UNLESS WHILE UNTIL FOR FOREACH].include?(type)
-
         operators = %i[IF UNLESS WHILE UNTIL FOR FOREACH RETURN MY OUR LOCAL STATE PRINT PRINTF SAY LISTOP
-                       NAMED_UNARY NOT GOTO]
+                       SORT_SUB NAMED_UNARY NOT GOTO]
         if operators.include?(type) || operator_type?(type)
           @indirect_print = true if %i[PRINT PRINTF SAY].include?(type)
           @state.operator!

@@ -1,7 +1,8 @@
 # frozen_string_literal: true
 
 class Peruby::Parser::Grammar
-  token NUMBER VERSION STRING ISTRING HEREDOC BACKTICK MATCH QR SUBST TRANS BAREWORD PACKAGE_NAME FUNC LISTOP NAMED_UNARY PROTOTYPE
+  token NUMBER VERSION STRING ISTRING HEREDOC BACKTICK MATCH QR SUBST TRANS BAREWORD PACKAGE_NAME FUNC LISTOP SORT_SUB
+        MAP_EXPR GREP_EXPR NAMED_UNARY PROTOTYPE
         SCALAR_VAR ARRAY_VAR HASH_VAR CODE_VAR GLOB_VAR SPECIAL_VAR ARRAY_LAST
         SCALAR_DEREF ARRAY_DEREF HASH_DEREF CODE_DEREF
         SCALAR_DEREF_OPEN ARRAY_DEREF_OPEN HASH_DEREF_OPEN CODE_DEREF_OPEN
@@ -221,6 +222,7 @@ class Peruby::Parser::Grammar
       | HASHREF_LBRACE expr_opt RBRACE { result = node(:HashLiteral, list_items(val[1]), token: val[0]) }
       | FUNC '(' expr_opt ')' { result = node(:Call, val[0].value, list_items(val[2]), token: val[0]) }
       | FUNC { result = node(:Call, qualify(val[0].value), [], token: val[0]) }
+      | LISTOP { result = node(:Call, qualify(val[0].value), [], token: val[0]) }
       | SUB prototype_opt block { result = node(:AnonSub, val[1], val[2], token: val[0]) }
       | LISTOP '(' MY SCALAR_VAR ',' expr ')' {
           declaration = node(:My, variable(:scalar, val[3]), nil, token: val[2])
@@ -234,9 +236,13 @@ class Peruby::Parser::Grammar
           block = node(:AnonSub, nil, val[1], token: val[0])
           result = node(:Call, qualify(val[0].value), [block, val[2]], token: val[0])
         }
-      | SORT unary { result = node(:Call, 'sort', [val[1]], token: val[0]) }
+      | SORT unary { result = node(:Sort, nil, val[1], @package, token: val[0]) }
+      | SORT block unary { result = node(:Sort, val[1], val[2], @package, token: val[0]) }
+      | SORT SORT_SUB unary { result = node(:Sort, qualify(val[1].value), val[2], @package, token: val[0]) }
       | MAP block unary { result = node(:Map, val[1], val[2], false, token: val[0]) }
       | GREP block unary { result = node(:Map, val[1], val[2], true, token: val[0]) }
+      | MAP_EXPR unary { result = node(:Map, embedded_expression(val[0]), val[1], false, token: val[0]) }
+      | GREP_EXPR unary { result = node(:Map, embedded_expression(val[0]), val[1], true, token: val[0]) }
 
     variable
       : SCALAR_VAR { result = variable(:scalar, val[0]) }
@@ -333,6 +339,10 @@ def register_mro(module_name, imports)
   return unless module_name == 'mro' && imports.first
 
   @unit&.runtime&.mro&.set(@package, imports.first)
+end
+
+def embedded_expression(token)
+  self.class.new.parse("#{token.value};", file: token.file, known_subs: @known_subs).statements.first
 end
 
 def variable(sigil, token)

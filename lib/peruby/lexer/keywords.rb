@@ -21,7 +21,7 @@ module Peruby
         exit fcntl flock fork formline getpeername getsockname getsockopt glob gmtime grep ioctl join kill link listen
         map mkdir msgctl msgget msgrcv msgsnd open opendir pack pipe pop pos print printf prototype push read readdir
         readline readpipe recv rename reset rindex rmdir say seek seekdir select semctl semget semop send setpgrp
-        setsockopt shmctl shmget shmread shmwrite shutdown sleep socket socketpair sort splice split sprintf srand
+        setsockopt shift shmctl shmget shmread shmwrite shutdown sleep socket socketpair sort splice split sprintf srand
         substr symlink syscall sysopen sysread sysseek system syswrite tell telldir tie tied time truncate unlink
         unpack unshift untie utime wait waitpid wantarray warn
       ].freeze

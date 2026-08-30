@@ -15,6 +15,7 @@ module Peruby
       end
 
       def open_bracket(character)
+        @sort_comparator_pending = false if @sort_comparator_pending && character == '{'
         kind, type = bracket_kind(character)
         advance(character)
         @state.push(character, kind, @line)

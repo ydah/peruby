@@ -68,6 +68,7 @@ module Peruby
     define :Postfix, :operator, :expression
     define :ModifierFor, :expression, :list
     define :Map, :body, :list, :grep
+    define :Sort, :comparator, :list, :package
     define :Use, :module_name, :imports, :disable
     define :Require, :expression
     define :Eval, :body, :string

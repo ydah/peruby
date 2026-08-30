@@ -29,6 +29,14 @@ class BuiltinIntegrationTest < Minitest::Test
       my %h=(a=>1,b=>2); my ($k,$v)=each %h; print "$k:$v:";
       my ($k2,$v2)=each %h; print "$k2:$v2:"; my $end=each %h; print defined($end) ? "bad" : "done";
     PERL
+    assert_equal '123', output('my @a=(3,1,2); print sort { $a <=> $b } @a;')
+    assert_equal '321', output('sub descending { $b <=> $a } my @a=(3,1,2); print sort descending @a;')
+    assert_equal 'a1a2b', output('my @a=("a1","b","a2"); print sort { substr($a,0,1) cmp substr($b,0,1) } @a;')
+    assert_equal '246:2', output('my @a=(1,2,3); my @b=map $_*=2,@a; my $n=grep $_>3,@b; print @a,":",$n;')
+    assert_equal '3:1894', output('my @a=(1,2,3,4); my $last=splice(@a,1,2,8,9); print $last,":",@a;')
+    assert_equal '34:12', output('my @a=(1,2,3,4); my @removed=splice(@a,-2); print @removed,":",@a;')
+    assert_equal '234:15', output('my @a=(1,2,3,4,5); my @removed=splice(@a,1,-1); print @removed,":",@a;')
+    assert_equal '7', output('sub first { return shift; } print first(7);')
   end
 
   def test_numeric_and_pack_builtins
