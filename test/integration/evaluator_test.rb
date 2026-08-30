@@ -83,6 +83,16 @@ class EvaluatorTest < Minitest::Test
     assert_equal '1,2,11', execute(source)
   end
 
+  def test_state_is_initialized_once_per_closure
+    source = <<~PERL
+      sub make { return sub { state $n=0; $n+=1; return $n; }; }
+      my $a=make(); my $b=make();
+      print $a->(),",",$b->(),",",$a->();
+    PERL
+
+    assert_equal '1,1,2', execute(source)
+  end
+
   def test_interpolation_and_heredoc
     source = "my $x = 2; print \"value=$x\\n\"; print <<EOT;\nheredoc=$x\nEOT\n"
 

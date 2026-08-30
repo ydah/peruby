@@ -69,6 +69,12 @@ module Peruby
       Op::DeclareList.new(variables, initializer)
     end
 
+    def compile_state(node)
+      raise CompileError, 'state list declarations are not supported' unless node.variable.is_a?(Node::Variable)
+
+      Op::State.new(node.variable.sigil, node.variable.name, node.initializer && compile(node.initializer))
+    end
+
     def compile_our(node)
       initializer = node.initializer && compile(node.initializer)
       Op::GlobalDeclare.new(node.variable.sigil, node.variable.name, initializer)

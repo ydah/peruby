@@ -216,6 +216,50 @@ module Peruby
       end
     end
 
+    # Persistent lexical declaration, scoped independently for each closure.
+    class State < Base
+      def initialize(sigil, name, initializer)
+        @sigil = sigil
+        @name = name
+        @initializer = initializer
+        @values = ObjectSpace::WeakMap.new
+      end
+
+      def run(env, context)
+        owner = env.state_owner || env.runtime
+        value = @values[owner]
+        unless value
+          value = empty_value
+          initialize_value(value, env)
+          @values[owner] = value
+        end
+        env.bind(@sigil, @name, value)
+        return Array(value.respond_to?(:cells) ? value.cells : value) if context == :list
+
+        scalar_value(value)
+      end
+
+      private
+
+      def empty_value
+        { scalar: -> { Scalar.new }, array: -> { PerlArray.new }, hash: -> { PerlHash.new } }.fetch(@sigil).call
+      end
+
+      def initialize_value(target, env)
+        return unless @initializer
+
+        values = @initializer.run(env, @sigil == :scalar ? :scalar : :list)
+        return target.set(values) if target.is_a?(Scalar)
+        return target.cells.concat(values.map(&:copy)) if target.is_a?(PerlArray)
+
+        values.each_slice(2) { |key, value| target.slot(Conv.to_str(key&.get)).set(value&.get) }
+      end
+
+      def scalar_value(value)
+        value.is_a?(Scalar) ? value.get : value.cells.size
+      end
+    end
+
     # Destructuring lexical declaration.
     class DeclareList < Base
       def initialize(variables, initializer)

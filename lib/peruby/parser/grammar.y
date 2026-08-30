@@ -54,6 +54,7 @@ class Peruby::Parser::Grammar
       | expr ';' { result = val[0] }
       | expr FOR expr ';' { result = node(:ModifierFor, val[0], val[2], token: val[1]) }
       | MY variable initializer_opt ';' { result = node(:My, val[1], val[2], token: val[0]) }
+      | STATE variable initializer_opt ';' { result = node(:State, val[1], val[2], token: val[0]) }
       | OUR variable initializer_opt ';' { result = node(:Our, package_variable(val[1]), val[2], token: val[0]) }
       | PACKAGE package_name ';' { @package = val[1]; result = node(:Nop, token: val[0]) }
       | USE package_name use_args ';' { register_module_imports(val[1], val[2]); result = node(:Use, val[1], val[2], false, token: val[0]) }

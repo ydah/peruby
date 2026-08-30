@@ -38,6 +38,7 @@ module Peruby
     define :If, :condition, :then_block, :else_block
     define :While, :condition, :body, :until_loop
     define :My, :variable, :initializer
+    define :State, :variable, :initializer
     define :Return, :expression
     define :SubDef, :name, :body
     define :AnonSub, :body

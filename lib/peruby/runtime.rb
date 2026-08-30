@@ -70,7 +70,7 @@ module Peruby
 
     def call(code, arguments, context)
       loop do
-        env = code.environment.fork(want: context, package: code.package)
+        env = code.environment.fork(want: context, package: code.package, state_owner: code)
         env.bind(:array, '_', PerlArray.new(arguments))
         result = code.body.run_subroutine(env, context)
         if result.is_a?(GotoRequest)
