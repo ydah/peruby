@@ -23,6 +23,8 @@ module Peruby
       end
 
       def bracket_kind(character)
+        return anonymous_sub_block if @sub_name_pending && character == '{'
+
         return arrow_bracket(character) if @after_arrow && '[{'.include?(character)
 
         return [@state.expect == :operator ? :subscript : :anon_array, :'['] if character == '['
@@ -38,6 +40,11 @@ module Peruby
 
         hash = intuit_hash?
         [hash ? :anon_hash : :block, hash ? :HASHREF_LBRACE : :'{']
+      end
+
+      def anonymous_sub_block
+        @sub_name_pending = false
+        %i[block {]
       end
 
       def arrow_bracket(character)

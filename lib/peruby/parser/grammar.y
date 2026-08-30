@@ -4,7 +4,7 @@ class Peruby::Parser::Grammar
   token NUMBER VERSION STRING ISTRING BAREWORD PACKAGE_NAME FUNC
         SCALAR_VAR ARRAY_VAR HASH_VAR CODE_VAR GLOB_VAR SPECIAL_VAR ARRAY_LAST SCALAR_DEREF
         HASHREF_LBRACE SUBSCRIPT_LBRACE FILEHANDLE
-        PRINT MY OUR LOCAL STATE RETURN IF ELSIF ELSE UNLESS WHILE UNTIL
+        PRINT MY OUR LOCAL STATE RETURN IF ELSIF ELSE UNLESS WHILE UNTIL SUB SUB_NAME FOR FOREACH
         ASSIGNOP POW REPEAT EQ NE LE GE CMP SEQ SNE SLT SGT SLE SGE SCMP
         ANDAND OROR DORDOR AND OR XOR NOT MATCHOP NOTMATCHOP DOTDOT DOTDOTDOT
         INC DEC REFGEN ARROW
@@ -43,6 +43,10 @@ class Peruby::Parser::Grammar
       | MY variable initializer_opt ';' { result = node(:My, val[1], val[2], token: val[0]) }
       | RETURN expr_opt ';' { result = node(:Return, val[1], token: val[0]) }
       | PRINT filehandle_opt expr_opt ';' { result = node(:Print, val[1], val[2], token: val[0]) }
+      | SUB SUB_NAME block { result = node(:SubDef, val[1].value, val[2], token: val[0]) }
+      | FOR MY SCALAR_VAR '(' expr ')' block { result = node(:ForEach, variable(:scalar, val[2]), val[4], val[6], token: val[0]) }
+      | FOREACH MY SCALAR_VAR '(' expr ')' block { result = node(:ForEach, variable(:scalar, val[2]), val[4], val[6], token: val[0]) }
+      | MY '(' expr ')' initializer_opt ';' { result = node(:My, ensure_list(val[2]), val[4], token: val[0]) }
       | if_statement
       | while_statement
       | block
@@ -131,6 +135,7 @@ class Peruby::Parser::Grammar
       | postfix ARROW BAREWORD '(' expr_opt ')' { result = node(:MethodCall, val[0], val[2].value, list_items(val[4]), token: token_of(val[0])) }
       | postfix ARROW FUNC '(' expr_opt ')' { result = node(:MethodCall, val[0], val[2].value, list_items(val[4]), token: token_of(val[0])) }
       | postfix ARROW SCALAR_VAR '(' expr_opt ')' { result = node(:MethodCall, val[0], variable(:scalar, val[2]), list_items(val[4]), token: token_of(val[0])) }
+      | postfix ARROW '(' expr_opt ')' { result = node(:CodeCall, val[0], list_items(val[3]), token: token_of(val[0])) }
 
     term
       : NUMBER { result = node(:Literal, val[0].value, token: val[0]) }
@@ -144,6 +149,7 @@ class Peruby::Parser::Grammar
       | '[' expr_opt ']' { result = node(:ArrayLiteral, list_items(val[1]), token: val[0]) }
       | HASHREF_LBRACE expr_opt RBRACE { result = node(:HashLiteral, list_items(val[1]), token: val[0]) }
       | FUNC '(' expr_opt ')' { result = node(:Call, val[0].value, list_items(val[2]), token: val[0]) }
+      | SUB block { result = node(:AnonSub, val[1], token: val[0]) }
 
     variable
       : SCALAR_VAR { result = variable(:scalar, val[0]) }
@@ -211,6 +217,12 @@ def list_items(value)
   return [] unless value
 
   value.is_a?(Node::List) ? value.items : [value]
+end
+
+def ensure_list(value)
+  return value if value.is_a?(Node::List)
+
+  node(:List, [value], token: token_of(value))
 end
 
 def literal_value(token)

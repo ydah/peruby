@@ -15,6 +15,10 @@ module Peruby
         @items[0...-1].each { |item| item.run(env, :void) }
         @items.last.run(env, context)
       end
+
+      def argument_cells(env)
+        @items.flat_map { |item| item.argument_cells(env) }
+      end
     end
 
     # Anonymous array reference.

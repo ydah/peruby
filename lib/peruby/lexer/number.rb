@@ -13,6 +13,7 @@ module Peruby
 
       def scan(source)
         literal = PATTERN.match(source)&.[](0)
+        literal = literal.chop if literal&.end_with?('.') && source[literal.length] == '.'
         [literal, convert(literal)] if literal
       end
 

@@ -7,6 +7,9 @@ require_relative 'op/assign'
 require_relative 'op/control'
 require_relative 'op/list'
 require_relative 'op/io'
+require_relative 'op/call'
+require_relative 'op/loop'
+require_relative 'op/element'
 
 module Peruby
   # Converts immutable syntax nodes into executable operation trees.
@@ -38,7 +41,13 @@ module Peruby
     def compile_hash_literal(node) = Op::HashLiteral.new(node.items.map { |item| compile(item) })
 
     def compile_my(node)
-      Op::Declare.new(node.variable.sigil, node.variable.name, node.initializer && compile(node.initializer))
+      initializer = node.initializer && compile(node.initializer)
+      if node.variable.is_a?(Node::Variable)
+        return Op::Declare.new(node.variable.sigil, node.variable.name, initializer)
+      end
+
+      variables = node.variable.items.map { |item| [item.sigil, item.name] }
+      Op::DeclareList.new(variables, initializer)
     end
 
     def compile_if(node)
@@ -48,5 +57,25 @@ module Peruby
 
     def compile_while(node) = Op::While.new(compile(node.condition), compile(node.body), node.until_loop)
     def compile_print(node) = Op::Print.new(node.handle, node.arguments && compile(node.arguments))
+    def compile_sub_def(node) = Op::SubDef.new(node.name, compile(node.body))
+    def compile_anon_sub(node) = Op::AnonSub.new(compile(node.body))
+    def compile_call(node) = Op::Call.new(node.name, Op::List.new(node.arguments.map { |item| compile(item) }))
+
+    def compile_code_call(node)
+      Op::CodeCall.new(compile(node.receiver), Op::List.new(node.arguments.map { |item| compile(item) }))
+    end
+
+    def compile_return(node) = Op::Return.new(node.expression && compile(node.expression))
+
+    def compile_for_each(node)
+      Op::ForEach.new(node.variable.sigil, node.variable.name, compile(node.list), compile(node.body))
+    end
+
+    def compile_element(node)
+      container = node.container
+      raise CompileError, 'Nested reference access is implemented in P9' unless container.is_a?(Node::Variable)
+
+      Op::Element.new(container.sigil, container.name, compile(node.key), node.kind)
+    end
   end
 end

@@ -42,4 +42,38 @@ class EvaluatorTest < Minitest::Test
     assert_equal 'good', stdout.string
     assert_equal 'bad', stderr.string
   end
+
+  def test_foreach_sum
+    source = 'my $n = 10; my $sum = 0; for my $i (1 .. $n) { $sum += $i; } print $sum;'
+
+    assert_equal '55', execute(source)
+  end
+
+  def test_recursive_subroutine
+    source = 'sub fib { my ($n) = @_; return $n < 2 ? $n : fib($n-1) + fib($n-2); } print fib(10);'
+
+    assert_equal '55', execute(source)
+  end
+
+  def test_subroutine_arguments_are_aliases
+    source = 'sub change { $_[0] = 5; } my $x = 1; change($x); print $x;'
+
+    assert_equal '5', execute(source)
+  end
+
+  def test_my_initializer_sees_outer_variable
+    source = 'my $x = 1; { my $x = $x + 1; print $x; } print $x;'
+
+    assert_equal '21', execute(source)
+  end
+
+  def test_closures_capture_independent_lexicals
+    source = <<~'PERL' # rubocop:disable Style/RedundantHeredocDelimiterQuotes
+      sub counter { my ($n) = @_; return sub { $n += 1; }; }
+      my $a = counter(0); my $b = counter(10);
+      print $a->(), ',', $a->(), ',', $b->();
+    PERL
+
+    assert_equal '1,2,11', execute(source)
+  end
 end

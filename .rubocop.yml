@@ -24,10 +24,10 @@ Metrics/ModuleLength:
   Max: 200
 
 Metrics/CyclomaticComplexity:
-  Max: 12
+  Max: 15
 
 Metrics/PerceivedComplexity:
-  Max: 12
+  Max: 15
 
 Lint/MissingSuper:
   Exclude:

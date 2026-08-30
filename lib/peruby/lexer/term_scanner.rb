@@ -70,7 +70,8 @@ module Peruby
         return scan_quote_operator(word) if quote_operator?(word)
 
         advance(word)
-        type = word_type(word)
+        type = @sub_name_pending ? :SUB_NAME : word_type(word)
+        @sub_name_pending = false
         @after_arrow = false
         transition_word(type)
         [type, word]
@@ -89,7 +90,11 @@ module Peruby
 
       def transition_word(type)
         @indirect_print = false if type == :FILEHANDLE
-        return @state.block! if %i[ELSE DO SUB BEGIN END MAP GREP SORT].include?(type)
+        if type == :SUB
+          @sub_name_pending = true
+          return @state.block!
+        end
+        return @state.block! if %i[SUB_NAME ELSE DO BEGIN END MAP GREP SORT].include?(type)
 
         @condition_pending = true if %i[IF ELSIF UNLESS WHILE UNTIL FOR FOREACH].include?(type)
 

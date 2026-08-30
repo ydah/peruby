@@ -2,6 +2,7 @@
 
 require_relative 'runtime/env'
 require_relative 'runtime/interpolation'
+require_relative 'runtime/code'
 
 module Peruby
   # Process-wide interpreter state.
@@ -23,6 +24,13 @@ module Peruby
 
     def output(handle)
       handle == 'STDERR' ? @stderr : @stdout
+    end
+
+    def call(code, arguments, context)
+      env = code.environment.fork(want: context)
+      env.bind(:array, '_', PerlArray.new(arguments))
+      result = catch(:peruby_return) { code.body.run(env, context) }
+      context == :list ? Array(result).map(&:copy) : result
     end
   end
 end

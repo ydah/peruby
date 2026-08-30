@@ -39,8 +39,12 @@ module Peruby
     define :While, :condition, :body, :until_loop
     define :My, :variable, :initializer
     define :Return, :expression
+    define :SubDef, :name, :body
+    define :AnonSub, :body
+    define :ForEach, :variable, :list, :body
     define :Print, :handle, :arguments
     define :Call, :name, :arguments
+    define :CodeCall, :receiver, :arguments
     define :Element, :container, :key, :kind
     define :MethodCall, :receiver, :name, :arguments
     define :ArrayLiteral, :items

@@ -16,6 +16,10 @@ module Peruby
       def local_slot(_env)
         raise PerlError, "Can't localize #{self.class}"
       end
+
+      def argument_cells(env)
+        run(env, :list)
+      end
     end
   end
 end

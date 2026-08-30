@@ -25,4 +25,9 @@ class NumberTest < Minitest::Test
     assert_equal :VERSION, token.type
     assert_equal [5, 10, 1], token.value
   end
+
+  def test_range_after_integer_does_not_consume_the_first_dot
+    assert_equal %i[NUMBER DOTDOT NUMBER], types('1..10')
+    assert_equal [1, '..', 10], values('1..10')
+  end
 end
