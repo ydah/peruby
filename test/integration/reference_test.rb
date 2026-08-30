@@ -23,11 +23,14 @@ class ReferenceIntegrationTest < Minitest::Test
     assert_equal '12', output('my $r=[1,2]; print @{$r};')
     assert_equal '2', output('my $r=[1,2]; print $r->[1];')
     assert_equal '12', output('my $r=[1,2]; print @$r[0,1];')
+    assert_equal '2', output('my $r=[1,2]; print $$r[1];')
   end
 
   def test_code_reference
     assert_equal 'CODEx', output('my $c=sub { print "x"; }; print ref($c); $c->();')
     assert_equal 'CODEy', output('sub f { print "y"; } my $c=\\&f; print ref($c); $c->();')
+    assert_equal 'z', output('sub f { print "z"; } my $c=\\&f; &$c;')
+    assert_equal '7', output('sub f { print $_[0]; } my $c=\\&f; sub wrap { &$c; } wrap(7);')
   end
 
   def test_autovivification_and_arrow_omission

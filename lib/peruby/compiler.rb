@@ -31,10 +31,24 @@ module Peruby
     def compile_literal(node) = Op::Literal.new(node.value)
     def compile_bareword(node) = Op::Literal.new(node.value)
     def compile_variable(node) = Op::Variable.new(node.sigil, node.name)
-    def compile_dereference(node) = Op::Dereference.new(node.kind, node.name)
+
+    def compile_dereference(node)
+      operation = raw_dereference(node)
+      node.kind == :code ? Op::CodeCall.new(operation, Op::List.new([]), inherit: true) : operation
+    end
+
     def compile_dereference_expr(node) = Op::DereferenceExpression.new(node.kind, compile(node.expression))
     def compile_group(node) = Op::Group.new(compile(node.expression))
-    def compile_unary(node) = Op::Unary.new(node.operator, compile(node.expression))
+
+    def compile_unary(node)
+      expression = if node.operator == :reference && node.expression.is_a?(Node::Dereference)
+                     raw_dereference(node.expression)
+                   else
+                     compile(node.expression)
+                   end
+      Op::Unary.new(node.operator, expression)
+    end
+
     def compile_binary(node) = Op::Binary.new(node.operator, compile(node.left), compile(node.right))
 
     def compile_ternary(node)
@@ -146,5 +160,7 @@ module Peruby
       key_value = node.container.respond_to?(:sigil) && node.container.sigil == :hash
       Op::Element.new(compile(node.container), compile(node.key), node.kind, node.dereference, slice:, key_value:)
     end
+
+    def raw_dereference(node) = Op::Dereference.new(node.kind, node.name)
   end
 end

@@ -103,7 +103,7 @@ module Peruby
       def aggregate(env, kind, dereference: false)
         raise PerlError, 'Invalid nested dereference' if dereference
 
-        value = target(env)
+        value = @kind == :scalar ? referenced_target(env) : target(env)
         expected = kind == :array ? PerlArray : PerlHash
         raise PerlError, "Not a #{kind.to_s.upcase} reference" unless value.is_a?(expected)
 
@@ -113,14 +113,18 @@ module Peruby
       private
 
       def target(env)
-        value = env.fetch(:scalar, @name).get
-        raise PerlError, 'Not a reference' unless value.is_a?(Ref)
-
-        target = value.target
+        target = referenced_target(env)
         expected = { scalar: Scalar, array: PerlArray, hash: PerlHash, code: Code }.fetch(@kind)
         raise PerlError, "Not a #{@kind.to_s.upcase} reference" unless target.is_a?(expected)
 
         target
+      end
+
+      def referenced_target(env)
+        value = env.fetch(:scalar, @name).get
+        raise PerlError, 'Not a reference' unless value.is_a?(Ref)
+
+        value.target
       end
     end
 

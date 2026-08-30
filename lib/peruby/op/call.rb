@@ -106,9 +106,10 @@ module Peruby
 
     # Invocation through a code reference.
     class CodeCall < Base
-      def initialize(receiver, arguments)
+      def initialize(receiver, arguments, inherit: false)
         @receiver = receiver
         @arguments = arguments
+        @inherit = inherit
       end
 
       def run(env, context)
@@ -116,7 +117,8 @@ module Peruby
         code = code.target if code.is_a?(Ref) && code.kind == 'CODE'
         raise PerlError, 'Not a CODE reference' unless code.is_a?(Code)
 
-        env.runtime.call(code, @arguments.argument_cells(env), context)
+        arguments = @inherit ? env.fetch(:array, '_').cells.dup : @arguments.argument_cells(env)
+        env.runtime.call(code, arguments, context)
       end
     end
 
