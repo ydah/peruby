@@ -23,6 +23,8 @@ module Peruby
       @test_builder = TestBuilder.new(stdout)
       @current_file = '-e'
       @phases = Hash.new { |phases, name| phases[name] = [] }
+      @warnings = Set.new
+      @warning_switch = @stash.glob('^W').scalar
       @stash.glob('"').scalar.set(' ')
       @stash.glob(',').scalar.set(nil)
       @stash.glob('\\').scalar.set(nil)
@@ -79,6 +81,43 @@ module Peruby
         end
         return context == :list ? Array(result).map(&:copy) : result
       end
+    end
+
+    def with_warning_scope
+      previous = @warnings.dup
+      yield
+    ensure
+      @warnings = previous
+    end
+
+    def configure_warnings(categories, disable: false)
+      selected = categories.empty? ? %w[uninitialized numeric once redefine] : categories
+      disable ? @warnings.subtract(selected) : @warnings.merge(selected)
+    end
+
+    def warning_enabled?(category)
+      @warnings.include?(category) || Conv.truthy?(@warning_switch.get)
+    end
+
+    def warnings_active?
+      !@warnings.empty? || Conv.truthy?(@warning_switch.get)
+    end
+
+    def warning(category, message)
+      return unless warning_enabled?(category)
+
+      formatted = error_message(message)
+      handler = @stash.glob('SIG').hash.fetch('__WARN__')
+      handler = handler.target if handler.is_a?(Ref) && handler.kind == 'CODE'
+      return call(handler, [Scalar.new(formatted)], :void) if handler.is_a?(Code)
+
+      @stderr.print(formatted)
+    end
+
+    def number(value)
+      warning('uninitialized', 'Use of uninitialized value') if value.nil?
+      warning('numeric', %(Argument "#{value}" isn't numeric)) if value.is_a?(String) && !Conv::NUM_RE.match?(value)
+      Conv.to_num(value)
     end
 
     def register_object(reference)

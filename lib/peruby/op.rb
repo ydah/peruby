@@ -28,6 +28,8 @@ module Peruby
       def run_subroutine(env, context)
         catch(:peruby_return) { run(env, context) }
       end
+
+      def warning_directive? = false
     end
 
     # Lambda-composed executable with the original tree retained for fallback.

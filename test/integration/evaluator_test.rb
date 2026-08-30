@@ -101,6 +101,29 @@ class EvaluatorTest < Minitest::Test
     assert_equal 'word', execute('use strict qw(vars); print word;')
   end
 
+  def test_warning_categories_and_global_warning_switch
+    stderr = StringIO.new
+    runtime = Peruby::Runtime.new(stdout: StringIO.new, stderr:)
+    Peruby::CompileUnit.new(runtime:).run('use warnings; my $x; print $x; print "bad"+1; sub f {} sub f {}')
+
+    assert_match(/Use of uninitialized value at -e line 1/, stderr.string)
+    assert_match(/Argument "bad" isn't numeric at -e line 1/, stderr.string)
+    assert_match(/Subroutine f redefined at -e line 1/, stderr.string)
+
+    stderr.truncate(0)
+    stderr.rewind
+    Peruby::CompileUnit.new(runtime:).run('no warnings; $^W=1; my $z; print $z;')
+    assert_match(/Use of uninitialized value/, stderr.string)
+
+    stdout = StringIO.new
+    stderr = StringIO.new
+    runtime = Peruby::Runtime.new(stdout:, stderr:)
+    source = 'sub handler { print "caught"; } $SIG{__WARN__}=\&handler; use warnings; my $z; print $z;'
+    Peruby::CompileUnit.new(runtime:).run(source)
+    assert_equal 'caught', stdout.string
+    assert_empty stderr.string
+  end
+
   def test_interpolation_and_heredoc
     source = "my $x = 2; print \"value=$x\\n\"; print <<EOT;\nheredoc=$x\nEOT\n"
 

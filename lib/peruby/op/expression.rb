@@ -87,7 +87,7 @@ module Peruby
         result = if %i[and or defined_or].include?(@operator)
                    short_circuit(env)
                  else
-                   calculate(@left.run(env, :scalar), @right.run(env, :scalar))
+                   calculate(@left.run(env, :scalar), @right.run(env, :scalar), env)
                  end
         context == :list ? Array(result).map { |value| Scalar.new(value) } : result
       end
@@ -99,7 +99,7 @@ module Peruby
           result = if %i[and or defined_or].include?(@operator)
                      compiled_short_circuit(env, left, right)
                    else
-                     calculate(left.call(env, :scalar), right.call(env, :scalar))
+                     calculate(left.call(env, :scalar), right.call(env, :scalar), env)
                    end
           context == :list ? Array(result).map { |value| Scalar.new(value) } : result
         end
@@ -123,21 +123,37 @@ module Peruby
         left.nil? ? right_operation.call(env, :scalar) : left
       end
 
-      def calculate(left, right)
-        return OPERATIONS.fetch(@operator).call(left, right) if OPERATIONS.key?(@operator)
-        return compare(left, right) if @operator.to_s.start_with?('num_', 'str_')
+      def calculate(left, right, env = nil)
+        if OPERATIONS.key?(@operator)
+          operation = OPERATIONS.fetch(@operator)
+          warnable = !left.is_a?(Numeric) || !right.is_a?(Numeric)
+          if numeric_operator? && warnable && env&.runtime&.warnings_active?
+            return operation.call(env.runtime.number(left), env.runtime.number(right))
+          end
+
+          return operation.call(left, right)
+        end
+        return compare(left, right, env) if @operator.to_s.start_with?('num_', 'str_')
         return range(left, right) if @operator == :range
 
         raise PerlError, "Unsupported binary operator #{@operator}"
       end
 
-      def compare(left, right)
+      def compare(left, right, env)
         string = @operator.to_s.start_with?('str_')
-        comparison = string ? Conv.to_str(left) <=> Conv.to_str(right) : Conv.to_num(left) <=> Conv.to_num(right)
+        comparison = string ? Conv.to_str(left) <=> Conv.to_str(right) : number(left, env) <=> number(right, env)
         relation = @operator.to_s.delete_prefix('num_').delete_prefix('str_')
         relations = { eq: comparison.zero?, ne: !comparison.zero?, lt: comparison.negative?, gt: comparison.positive?,
                       le: comparison <= 0, ge: comparison >= 0, cmp: comparison }
         perl_boolean(relations.fetch(relation.to_sym))
+      end
+
+      def numeric_operator?
+        !%i[concat repeat].include?(@operator)
+      end
+
+      def number(value, env)
+        env&.runtime&.warnings_active? ? env.runtime.number(value) : Conv.to_num(value)
       end
 
       def perl_boolean(value)

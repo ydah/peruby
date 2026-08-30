@@ -7,11 +7,13 @@ module Peruby
       def initialize(operations, scoped: false)
         @operations = operations
         @scoped = scoped
+        @warning_scope = operations.any?(&:warning_directive?)
       end
 
       def run(env, context)
         execute = -> { execute_operations(env, context) }
-        @scoped ? env.with_scope(&execute) : execute.call
+        scoped = -> { @scoped ? env.with_scope(&execute) : execute.call }
+        @warning_scope ? env.runtime.with_warning_scope(&scoped) : scoped.call
       end
 
       def run_subroutine(env, context)
@@ -31,19 +33,19 @@ module Peruby
           operations[0...-1].each { |operation| operation.call(env, :void) }
           operations.last.call(env, context)
         end
-        return execute unless @scoped
-
-        ->(env, context) { env.with_scope { execute.call(env, context) } }
+        callable = @scoped ? ->(env, context) { env.with_scope { execute.call(env, context) } } : execute
+        warning_callable(callable)
       end
 
       def to_subroutine_callable
         operations = @operations.map(&:to_callable)
         if !@scoped && @operations.last.respond_to?(:return_callable)
           returning = @operations.last.return_callable
-          return lambda do |env, context|
+          callable = lambda do |env, context|
             operations[0...-1].each { |operation| operation.call(env, :void) }
             returning.call(env, context)
           end
+          return warning_callable(callable)
         end
 
         callable = to_callable
@@ -51,6 +53,12 @@ module Peruby
       end
 
       private
+
+      def warning_callable(callable)
+        return callable unless @warning_scope
+
+        ->(env, context) { env.runtime.with_warning_scope { callable.call(env, context) } }
+      end
 
       def execute_operations(env, context)
         return nil if @operations.empty?

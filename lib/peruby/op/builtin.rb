@@ -379,6 +379,7 @@ module Peruby
       end
 
       def run(env, context)
+        env.runtime.configure_warnings(@imports, disable: @disable) if @module_name == 'warnings'
         env.runtime.module_loader.require_module(@module_name) unless @disable || CORE.include?(@module_name)
         if CORE.include?(@module_name) && !@disable
           env.fetch(:hash, 'INC').slot("#{@module_name.gsub('::', '/')}.pm").set('(peruby internal)')
@@ -386,6 +387,8 @@ module Peruby
         env.runtime.test_builder.plan(@imports.last) if @module_name == 'Test::More' && @imports.first == 'tests'
         context == :list ? [Scalar.new(1)] : 1
       end
+
+      def warning_directive? = @module_name == 'warnings'
     end
 
     # Runtime require expression.

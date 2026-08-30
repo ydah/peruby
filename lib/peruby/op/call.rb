@@ -22,6 +22,7 @@ module Peruby
 
       def install(env, body)
         package = @name.include?('::') ? @name.rpartition('::').first : env.package
+        env.runtime.warning('redefine', "Subroutine #{@name} redefined") if env.runtime.stash.fetch(@name)&.code
         code = Code.new(@name, body, env.capture, package)
         env.runtime.stash.glob(@name).code = code
         env.runtime.stash.touch

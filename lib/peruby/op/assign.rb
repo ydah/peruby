@@ -25,7 +25,11 @@ module Peruby
           target = @left.lvalue(env, :list)
           next assign_list(target, env, context) if target.is_a?(Array)
 
-          value = @operator == :'=' ? right.call(env, :scalar) : assigned_value(target.get, right.call(env, :scalar))
+          value = if @operator == :'='
+                    right.call(env, :scalar)
+                  else
+                    assigned_value(target.get, right.call(env, :scalar))
+                  end
           target.set(value)
           context == :list ? [target] : value
         end

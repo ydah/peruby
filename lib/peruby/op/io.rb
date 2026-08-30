@@ -11,6 +11,7 @@ module Peruby
 
       def run(env, context)
         values = @arguments ? @arguments.run(env, :list) : [env.fetch(:scalar, '_')]
+        values.each { |cell| env.runtime.warning('uninitialized', 'Use of uninitialized value') if cell.get.nil? }
         separator = Conv.to_str(env.fetch(:scalar, ',').get)
         ending = Conv.to_str(env.fetch(:scalar, '\\').get)
         env.runtime.output(@handle, env).print(values.map { |cell| Conv.to_str(cell.get) }.join(separator), ending)
