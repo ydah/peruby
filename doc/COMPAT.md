@@ -37,7 +37,7 @@ TAP, and contains no `not ok` line.
 |---|---:|---:|---:|
 | Text-CSV-2.06 (`Text::CSV_PP`) | 0 | 40 | 0.0% |
 | URI-5.36 (`URI::Escape`) | 0 | 64 | 0.0% |
-| MIME-Base64-3.16 (`MIME::Base64`) | 0 | 6 | 0.0% |
+| MIME-Base64-3.16 (`MIME::Base64`) | 1 | 6 | 16.7% |
 | Time-Local-1.35 (`Time::Local`) | 0 | 2 | 0.0% |
 | Try-Tiny-0.32 (`Try::Tiny`) | 0 | 11 | 0.0% |
 
@@ -48,6 +48,6 @@ DISTS="/path/Text-CSV-2.06 /path/URI-5.36 /path/MIME-Base64-3.16 \
   /path/Time-Local-1.35 /path/Try-Tiny-0.32" bundle exec rake compat:cpan
 ```
 
-This is an L5 baseline, not a claim of CPAN compatibility. The suites stop on
+This is an L5 baseline, not a claim of CPAN compatibility. Most files stop on
 unsupported prototype/import syntax and module APIs before producing passing
-TAP files. Release archives are not vendored.
+TAP. Release archives are not vendored.

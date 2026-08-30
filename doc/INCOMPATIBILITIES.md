@@ -24,7 +24,7 @@ for the reproducible reports.
 | `%SIG` | Uses Ruby `Signal.trap`; signals unavailable on the host remain unsupported | Restrict handlers to portable signal names |
 | Runtime error locations | Perl-shaped `at FILE line N.` output is emitted, but runtime line tracking currently reports line 1 | Use stack-free messages only for compatibility checks |
 | `BEGIN` and newly declared lexicals | A `BEGIN` block cannot share a lexical declared earlier in the same source unit; package variables work | Store compile-time state in a package variable |
-| CPAN ecosystem | The five P14-03 upstream suites currently pass 0/123 files | L5 work; core-module substitutes remain available |
+| CPAN ecosystem | The five P14-03 upstream suites currently pass 1/123 files | L5 work; core-module substitutes remain available |
 
 All 615 scripts in the current oracle corpus match Perl. The remaining rows are
 outside that measured corpus or are architectural differences that cannot be
