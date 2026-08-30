@@ -22,6 +22,10 @@ class BuiltinIntegrationTest < Minitest::Test
 
     assert_equal '3:1:2:2:8', output(source)
     assert_equal 'a:1:b:2', output('$,=":"; my %h=(a,1,b,2); print %h;')
+    assert_equal 'a:1:b:2:done', output(<<~PERL)
+      my %h=(a=>1,b=>2); my ($k,$v)=each %h; print "$k:$v:";
+      my ($k2,$v2)=each %h; print "$k2:$v2:"; my $end=each %h; print defined($end) ? "bad" : "done";
+    PERL
   end
 
   def test_numeric_and_pack_builtins

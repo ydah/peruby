@@ -7,6 +7,7 @@ module Peruby
 
     def initialize(cells = {})
       @cells = cells
+      @iterator = 0
     end
 
     def fetch(key)
@@ -14,7 +15,12 @@ module Peruby
     end
 
     def slot(key)
-      @cells[key.to_s] ||= Scalar.new
+      key = key.to_s
+      unless @cells.key?(key)
+        @iterator = 0
+        @cells[key] = Scalar.new
+      end
+      @cells[key]
     end
 
     def exists?(key)
@@ -22,11 +28,19 @@ module Peruby
     end
 
     def delete(key)
+      @iterator = 0
       @cells.delete(key.to_s)&.get
     end
 
     def keys
+      @iterator = 0
       @cells.keys
+    end
+
+    def each_pair
+      pair = @cells.to_a[@iterator]
+      @iterator = pair ? @iterator + 1 : 0
+      pair
     end
 
     def list
@@ -34,6 +48,7 @@ module Peruby
     end
 
     def replace_cell(key, cell)
+      @iterator = 0
       key = key.to_s
       cell ? @cells[key] = cell : @cells.delete(key)
     end

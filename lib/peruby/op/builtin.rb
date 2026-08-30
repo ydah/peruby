@@ -6,7 +6,8 @@ module Peruby
     class Builtin < Base # rubocop:disable Metrics/ClassLength
       NAMES = %w[
         open close binmode seek tell fileno eof length substr index rindex uc lc ucfirst lcfirst reverse join sprintf
-        chomp chop chr ord quotemeta pop shift unshift splice keys values sort defined scalar wantarray abs int sqrt sin
+        chomp chop chr ord quotemeta pop shift unshift splice keys values each sort defined scalar wantarray
+        abs int sqrt sin
         cos atan2 exp log hex oct rand srand time localtime gmtime sleep pack unpack mkdir rmdir unlink rename link
         symlink readlink truncate system warn die sum min max minstr maxstr
         plan ok is isnt like is_deeply pass fail subtest done_testing diag
@@ -109,6 +110,7 @@ module Peruby
         when 'pack' then list_values(env).drop(1).pack(Conv.to_str(args[0]))
         when 'unpack' then Conv.to_str(args[1]).unpack(Conv.to_str(args[0]))
         when 'keys', 'values' then hash_values(env, @name)
+        when 'each' then hash_each(env, context)
         when 'sort' then list_values(env).sort_by { |value| Conv.to_str(value) }
         when 'pop', 'shift' then array_remove(env, @name)
         when 'unshift' then array_unshift(env)
@@ -237,6 +239,17 @@ module Peruby
         raise PerlError, "Type of arg 1 to #{name} must be hash" unless hash.is_a?(PerlHash)
 
         name == 'keys' ? hash.keys : hash.keys.map { |key| hash.fetch(key) }
+      end
+
+      def hash_each(env, context)
+        hash = @arguments.first.lvalue(env, :scalar)
+        raise PerlError, 'Type of arg 1 to each must be hash' unless hash.is_a?(PerlHash)
+
+        pair = hash.each_pair
+        return context == :list ? [] : nil unless pair
+
+        key, cell = pair
+        context == :list ? [Scalar.new(key), cell] : key
       end
 
       def array_remove(env, name)
