@@ -11,6 +11,7 @@ require_relative 'peruby/runtime/conv'
 require_relative 'peruby/runtime/stash'
 require_relative 'peruby/runtime/local_stack'
 require_relative 'peruby/op'
+require_relative 'peruby/lexer'
 
 # Pure Ruby implementation of a Perl 5 interpreter.
 module Peruby; end

@@ -1,0 +1,166 @@
+# frozen_string_literal: true
+
+module Peruby
+  class Lexer
+    # Scans literals, variables, words, and quote-like terms.
+    module TermScanner
+      private
+
+      def scan_number
+        scanned = Number.scan(remaining)
+        return unless scanned
+
+        literal, value = scanned
+        advance(literal)
+        @state.term!
+        [literal.start_with?('v') ? :VERSION : :NUMBER, value]
+      end
+
+      def scan_variable
+        sigil = current
+        return unless SIGILS.key?(sigil)
+        return if @state.expect == :operator && sigil != '$'
+
+        start = @index
+        column = @column
+        advance(sigil)
+        return scan_braced_variable(sigil, start) if current == '{'
+
+        advance('$') while current == '$'
+        advance('#') if sigil == '$' && current == '#'
+        name = scan_variable_name
+        return rewind(start, column) unless name
+
+        finish_variable(sigil, start, name)
+      end
+
+      def finish_variable(sigil, start, name)
+        @state.term!
+        type = variable_type(sigil, @source[start...@index])
+        type = :FILEHANDLE if @indirect_print && term_starts?(remaining.lstrip[0])
+        @indirect_print = false
+        [type, name]
+      end
+
+      def scan_braced_variable(sigil, start)
+        advance('{')
+        name = take_match(/\A(?:\^[A-Z_]+|[A-Za-z_]\w*(?:::\w+)*)/)
+        raise CompileError, location_message('Bad name after sigil') unless name && current == '}'
+
+        advance('}')
+        @state.term!
+        [variable_type(sigil, @source[start...@index]), name]
+      end
+
+      def scan_variable_name
+        take_match(/\A(?:\^[A-Z_]+|\d+|[A-Za-z_]\w*(?:::\w+)*|[^\w\s])/)
+      end
+
+      def variable_type(sigil, literal)
+        return :ARRAY_LAST if literal.start_with?('$#')
+        return :SPECIAL_VAR if literal.match?(%r{\A\$[\d_@!/\\,";.?^`'&+-]})
+        return :SCALAR_DEREF if literal.start_with?('$$')
+
+        SIGILS.fetch(sigil)
+      end
+
+      def scan_word
+        word = remaining.match(/\A[A-Za-z_]\w*(?:::\w+)*/)&.[](0)
+        return unless word
+        return scan_quote_operator(word) if quote_operator?(word)
+
+        advance(word)
+        type = word_type(word)
+        transition_word(type)
+        [type, word]
+      end
+
+      def word_type(word)
+        keyword = Keywords.type(word, @state.expect)
+        return keyword if keyword
+        return :FILEHANDLE if @indirect_print && word.match?(/\A[A-Z][A-Z0-9_]*\z/)
+        return :STRING if remaining.lstrip.start_with?('=>')
+        return :PACKAGE_NAME if word.include?('::') || remaining.lstrip.start_with?('->')
+        return :FUNC if @known_subs.key?(word) || remaining.lstrip.start_with?('(')
+
+        :BAREWORD
+      end
+
+      def transition_word(type)
+        @indirect_print = false if type == :FILEHANDLE
+        return @state.block! if %i[ELSE ELSIF DO SUB BEGIN END MAP GREP SORT].include?(type)
+
+        operators = %i[IF UNLESS WHILE UNTIL FOR FOREACH RETURN MY OUR LOCAL STATE PRINT PRINTF SAY LISTOP
+                       NAMED_UNARY NOT]
+        if operators.include?(type) || operator_type?(type)
+          @indirect_print = true if %i[PRINT PRINTF SAY].include?(type)
+          @state.operator!
+        else
+          @state.term!
+        end
+      end
+
+      def scan_quote
+        return scan_simple_quote if %w[' " `].include?(current)
+        return scan_regex if current == '/' && @state.expect != :operator
+
+        nil
+      end
+
+      def scan_simple_quote
+        delimiter = current
+        quote, finish = QuoteLike.new(@source, @index).scan(delimiter == '`' ? :backtick : :q)
+        advance(@source[@index...finish])
+        quote.interpolate = delimiter != "'"
+        @state.term!
+        [simple_quote_type(delimiter, quote), quote]
+      end
+
+      def simple_quote_type(delimiter, quote)
+        return :BACKTICK if delimiter == '`'
+
+        quote.interpolate ? :ISTRING : :STRING
+      end
+
+      def scan_regex
+        quote, finish = QuoteLike.new(@source, @index).scan(:m)
+        advance(@source[@index...finish])
+        @state.term!
+        [:MATCH, quote]
+      end
+
+      def quote_operator?(word)
+        QUOTE_OPERATORS.include?(word) && delimiter?(@source[@index + word.length])
+      end
+
+      def scan_quote_operator(word)
+        advance(word)
+        operator = word.to_sym
+        quote, finish = QuoteLike.new(@source, @index).scan(operator)
+        advance(@source[@index...finish])
+        @state.term!
+        types = { q: :STRING, qq: :ISTRING, qw: :QW, qr: :QR, m: :MATCH, s: :SUBST, tr: :TRANS, y: :TRANS }
+        [types.fetch(operator), quote]
+      end
+
+      def scan_filetest
+        return unless @state.expect != :operator && (literal = FILETEST.match(remaining)&.[](0))
+
+        advance(literal)
+        @state.operator!
+        [:FILETEST, literal]
+      end
+
+      def scan_readline
+        return if @state.expect == :operator
+
+        literal = remaining.match(/\A<(?:\$?[A-Za-z_]\w*(?:::\w+)*)?>/)&.[](0)
+        return unless literal
+
+        advance(literal)
+        @state.term!
+        [:READLINE, literal[1...-1]]
+      end
+    end
+  end
+end

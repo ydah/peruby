@@ -2,6 +2,7 @@
 
 require 'test_helper'
 require 'peruby/cli'
+require 'tempfile'
 
 class PerubyTest < Minitest::Test
   def test_has_a_version
@@ -13,5 +14,17 @@ class PerubyTest < Minitest::Test
 
     assert_equal 0, Peruby::CLI.run(['--version'], out: output)
     assert_equal "peruby #{Peruby::VERSION}\n", output.string
+  end
+
+  def test_cli_dumps_tokens
+    Tempfile.create(['program', '.pl']) do |file|
+      file.write('$x = 1;')
+      file.flush
+      output = StringIO.new
+
+      assert_equal 0, Peruby::CLI.run(['--dump-tokens', file.path], out: output)
+      assert_match(/SCALAR_VAR "x"/, output.string)
+      assert_match(/NUMBER 1/, output.string)
+    end
   end
 end
