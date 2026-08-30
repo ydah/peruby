@@ -40,5 +40,40 @@ class PhaseEvalIntegrationTest < Minitest::Test
     Peruby::CompileUnit.new(runtime:).run('my $x=eval { die "boom"; }; print defined($x),":",$@;')
 
     assert_equal ":boom at -e line 1.\n", stdout.string
+    assert_equal "boom at -e line 3.\n", execute("\n\neval { die \"boom\"; }; print $@;")
+    assert_equal "boom\n", execute('eval { die "boom\\n"; }; print $@;')
+  end
+
+  def test_eval_return_does_not_return_from_enclosing_subroutine
+    source = 'sub f { eval { return 7; }; return 9; } print f();'
+
+    assert_equal '9', execute(source)
+  end
+
+  def test_die_handler_and_object_error
+    source = <<~'PERL'
+      package X; package main;
+      my $object=bless {}, "X";
+      sub handler { print ref($_[0]), ":"; }
+      $SIG{__DIE__}=\&handler;
+      eval { die $object; };
+      print ref($@);
+    PERL
+
+    assert_equal 'X:X', execute(source)
+  end
+
+  def test_nested_eval_restores_successful_error_value
+    source = 'eval { eval { die "inner"; }; print $@; }; print ":",$@;'
+
+    assert_equal "inner at -e line 1.\n:", execute(source)
+  end
+
+  private
+
+  def execute(source)
+    stdout = StringIO.new
+    Peruby::CompileUnit.new(runtime: Peruby::Runtime.new(stdout:)).run(source)
+    stdout.string
   end
 end

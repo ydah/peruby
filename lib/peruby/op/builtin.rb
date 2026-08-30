@@ -18,9 +18,11 @@ module Peruby
 
       def self.supports?(name) = NAMES.include?(name)
 
-      def initialize(name, arguments)
+      def initialize(name, arguments, file: '-e', line: 1)
         @name = name
         @arguments = arguments
+        @file = file
+        @line = line
       end
 
       def run(env, context)
@@ -129,7 +131,7 @@ module Peruby
         when 'readlink' then File.readlink(Conv.to_str(args[0]))
         when 'system' then system(*list_values(env).map { |value| Conv.to_str(value) }) ? 1 : ''
         when 'warn' then warn_message(env)
-        when 'die' then raise PerlError, list_values(env).map { |value| Conv.to_str(value) }.join
+        when 'die' then env.runtime.die(list_values(env), file: @file, line: @line)
         end
       rescue SystemCallError, IOError => e
         env.fetch(:scalar, '!').set(Dualvar.new(e.errno || 0, e.message))

@@ -108,7 +108,9 @@ module Peruby
       return Op::Delete.new(compile(node.arguments.first)) if node.name == 'delete'
       return Op::Bless.new(node.arguments.map { |item| compile(item) }) if node.name == 'bless'
       return Op::Undef.new(compile(node.arguments.first)) if node.name == 'undef'
-      return Op::Builtin.new(node.name, node.arguments.map { |item| compile(item) }) if Op::Builtin.supports?(node.name)
+      if Op::Builtin.supports?(node.name)
+        return Op::Builtin.new(node.name, node.arguments.map { |item| compile(item) }, file: node.file, line: node.line)
+      end
 
       Op::Call.new(node.name, Op::List.new(node.arguments.map { |item| compile(item) }))
     end

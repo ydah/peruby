@@ -141,9 +141,13 @@ module Peruby
                     else
                       @body
                     end
-        operation.run(env, context)
+        result = operation.run_subroutine(env, context)
+        env.fetch(:scalar, '@').set('')
+        result
       rescue Error => e
-        env.fetch(:scalar, '@').set(env.runtime.error_message(e.message))
+        value = e.is_a?(PerlError) ? e.value : e.message
+        value = env.runtime.error_message(value) unless value.is_a?(Ref)
+        env.fetch(:scalar, '@').set(value)
         context == :list ? [] : nil
       end
     end

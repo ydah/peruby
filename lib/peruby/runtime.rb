@@ -66,8 +66,22 @@ module Peruby
       @current_file = previous
     end
 
-    def error_message(message, file: @current_file)
-      message.end_with?("\n") ? message : "#{message} at #{file} line 1.\n"
+    def error_message(message, file: @current_file, line: 1)
+      message.end_with?("\n") ? message : "#{message} at #{file} line #{line}.\n"
+    end
+
+    def die(values, file: @current_file, line: 1)
+      object = values.one? && values.first.is_a?(Ref) ? values.first : nil
+      text = values.map { |value| Conv.to_str(value) }.join
+      message = object ? Conv.to_str(object) : error_message(text, file:, line:)
+      handler = @stash.glob('SIG').hash.fetch('__DIE__')
+      handler = handler.target if handler.is_a?(Ref) && handler.kind == 'CODE'
+      previous = @handling_die
+      @handling_die = true
+      call(handler, [Scalar.new(object || message)], :void) if handler.is_a?(Code) && !previous
+      raise PerlError.new(message, value: object || message, formatted: true)
+    ensure
+      @handling_die = previous
     end
 
     def call(code, arguments, context)
