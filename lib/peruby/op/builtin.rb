@@ -595,11 +595,7 @@ module Peruby
 
     # Compile-time pragmas and registered core modules; loading expands in P12.
     class Use < Base
-      CORE = %w[
-        strict warnings utf8 feature integer bytes vars lib parent base Exporter constant Carp Scalar::Util List::Util
-        POSIX Data::Dumper Test::Builder Test::More Test::Simple File::Basename File::Spec File::Path File::Temp Cwd
-        Getopt::Long JSON::PP Encode Time::HiRes Digest::MD5 Digest::SHA Storable Fcntl Errno overload mro
-      ].freeze
+      CORE = ModuleLoader::INTERNAL_MODULES
 
       def initialize(module_name, imports, disable)
         @module_name = module_name
@@ -608,16 +604,52 @@ module Peruby
       end
 
       def run(env, context)
-        env.runtime.configure_warnings(@imports, disable: @disable) if @module_name == 'warnings'
-        env.runtime.module_loader.require_module(@module_name) unless @disable || CORE.include?(@module_name)
-        if CORE.include?(@module_name) && !@disable
-          env.fetch(:hash, 'INC').slot("#{@module_name.gsub('::', '/')}.pm").set('(peruby internal)')
-        end
-        env.runtime.test_builder.plan(@imports.last) if @module_name == 'Test::More' && @imports.first == 'tests'
+        imports, version, suppress = options
+        env.runtime.configure_warnings(imports, disable: @disable) if @module_name == 'warnings'
+        env.runtime.module_loader.require_module(@module_name) unless @disable
+        check_version(env, version) if version
+        invoke_import(env, imports, suppress)
+        alias_imports(env, imports) unless @disable || suppress
+        env.runtime.test_builder.plan(imports.last) if @module_name == 'Test::More' && imports.first == 'tests'
         context == :list ? [Scalar.new(1)] : 1
       end
 
       def warning_directive? = @module_name == 'warnings'
+
+      private
+
+      def options
+        imports = @imports.dup
+        suppress = imports.delete('__NO_IMPORT__')
+        version = imports.shift(2).last if imports.first == '__VERSION__'
+        [imports, version, suppress]
+      end
+
+      def check_version(env, required)
+        actual = env.runtime.stash.glob("#{@module_name}::VERSION").scalar.get
+        return if actual && Conv.to_num(actual) >= Conv.to_num(required)
+
+        raise PerlError, "#{@module_name} version #{required} required"
+      end
+
+      def invoke_import(env, imports, suppress)
+        return if suppress
+
+        method = @disable ? 'unimport' : 'import'
+        code = env.runtime.stash.fetch("#{@module_name}::#{method}")&.code
+        return unless code
+
+        arguments = [Scalar.new(@module_name), *imports.map { |name| Scalar.new(name) }]
+        env.runtime.call(code, arguments, :void)
+      end
+
+      def alias_imports(env, imports)
+        imports.each do |name|
+          code = env.runtime.stash.fetch("#{@module_name}::#{name}")&.code
+          env.runtime.stash.glob("#{env.package}::#{name}").code = code if code
+        end
+        env.runtime.stash.touch unless imports.empty?
+      end
     end
 
     # Runtime require expression.

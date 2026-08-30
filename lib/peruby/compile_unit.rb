@@ -35,5 +35,9 @@ module Peruby
 
       @runtime.register_phase(kind, operation)
     end
+
+    def run_at_compile_time(node)
+      Compiler.new.compile(node).run(@runtime.env, :void)
+    end
   end
 end

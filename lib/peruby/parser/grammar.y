@@ -61,12 +61,28 @@ class Peruby::Parser::Grammar
       | USE package_name use_args ';' {
           register_module_imports(val[1], val[2])
           register_mro(val[1], val[2])
-          result = node(:Use, val[1], val[2], false, token: val[0])
+          result = compile_time_use(node(:Use, val[1], val[2], false, token: val[0]))
         }
-      | NO package_name use_args ';' { result = node(:Use, val[1], val[2], true, token: val[0]) }
+      | NO package_name use_args ';' {
+          result = compile_time_use(node(:Use, val[1], val[2], true, token: val[0]))
+        }
+      | USE package_name VERSION use_args ';' {
+          imports = ['__VERSION__', val[2].value, *val[3]]
+          register_module_imports(val[1], val[3])
+          result = compile_time_use(node(:Use, val[1], imports, false, token: val[0]))
+        }
+      | USE package_name NUMBER use_args ';' {
+          imports = ['__VERSION__', val[2].value, *val[3]]
+          register_module_imports(val[1], val[3])
+          result = compile_time_use(node(:Use, val[1], imports, false, token: val[0]))
+        }
+      | USE VERSION ';' { result = node(:Nop, token: val[0]) }
+      | USE NUMBER ';' { result = node(:Nop, token: val[0]) }
       | USE CONSTANT STRING FATCOMMA assignment ';' {
           @known_subs[val[2].value] = ''
           result = node(:Constant, qualify(val[2].value), val[4], token: val[0])
+          @unit&.run_at_compile_time(result)
+          result = node(:Nop, token: val[0]) if @unit
         }
       | USE package_name STRING FATCOMMA assignment ';' {
           register_module_imports(val[1], [])
@@ -271,6 +287,7 @@ class Peruby::Parser::Grammar
 
     use_args
       : /* empty */ { result = [] }
+      | '(' ')' { result = ['__NO_IMPORT__'] }
       | QW { result = val[0].value.parts.first.split }
       | STRING { result = [literal_value(val[0])] }
   end
@@ -298,7 +315,23 @@ def register_module_imports(module_name, imports)
   defaults = { 'Test::More' => %w[plan ok is isnt like is_deeply pass fail subtest done_testing diag],
                'Test::Simple' => %w[plan ok], 'List::Util' => %w[sum min max minstr maxstr],
                'Scalar::Util' => %w[blessed reftype refaddr weaken dualvar looks_like_number] }
-  (imports.empty? ? defaults.fetch(module_name, []) : imports).each { |name| @known_subs[name] = :listop }
+  names = imports.reject { |name| name.to_s.start_with?('__') }
+  names = defaults.fetch(module_name, []) if names.empty? && !imports.include?('__NO_IMPORT__')
+  names.each do |name|
+    prototype = ModuleLoader.prototype(module_name, name)
+    @known_subs[name] = prototype&.start_with?('&') ? :listop : (prototype || :listop)
+  end
+end
+
+def compile_time_use(use_node)
+  return use_node unless @unit
+
+  @unit.run_at_compile_time(use_node)
+  use_node.imports.reject { |name| name.to_s.start_with?('__') || name.is_a?(Numeric) }.each do |name|
+    prototype = @unit.runtime.stash.fetch("#{use_node.module_name}::#{name}")&.code&.prototype
+    @known_subs[name] = prototype&.start_with?('&') ? :listop : (prototype || :listop)
+  end
+  %w[strict warnings utf8 feature integer bytes vars].include?(use_node.module_name) ? use_node : node(:Nop, token: use_node)
 end
 
 def phase(kind, block, token)

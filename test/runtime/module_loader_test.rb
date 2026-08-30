@@ -40,4 +40,49 @@ class ModuleLoaderTest < Minitest::Test
     assert_equal 42, runtime.stash.glob('loader_test').scalar.get
     assert_equal '(peruby internal)', runtime.stash.glob('INC').hash.fetch('Peruby/LoaderTest.pm')
   end
+
+  def test_inc_code_hook_supplies_module_source
+    stdout = StringIO.new
+    runtime = Peruby::Runtime.new(stdout:)
+    source = <<~'PERL'
+      sub hook { my $source='package Hooked; sub value { 42 } 1;'; return \$source; }
+      unshift @INC, \&hook; require Hooked; print Hooked->value;
+    PERL
+
+    Peruby::CompileUnit.new(runtime:).run(source)
+
+    assert_equal '42', stdout.string
+    assert_equal '(INC hook)', runtime.stash.glob('INC').hash.fetch('Hooked.pm')
+  end
+
+  def test_use_import_version_no_and_empty_import_list
+    Dir.mktmpdir('peruby-use') do |directory|
+      File.write(File.join(directory, 'Greeting.pm'), <<~PERL)
+        package Greeting; our $VERSION=1.5;
+        sub greet($) { print $_[0]; } sub import { print "I"; } sub unimport { print "U"; } 1;
+      PERL
+      stdout = StringIO.new
+      runtime = Peruby::Runtime.new(stdout:)
+      runtime.stash.glob('INC').array.cells.unshift(Peruby::Scalar.new(directory))
+
+      Peruby::CompileUnit.new(runtime:).run('use v5.10; use Greeting 1.2 qw(greet); greet("x"); no Greeting;')
+
+      assert_equal 'IUx', stdout.string
+      assert_raises(Peruby::PerlError) { Peruby::CompileUnit.new(runtime:).compile('use Greeting 2.0 ();') }
+    end
+  end
+
+  def test_ruby_module_dsl_installs_prototyped_subs
+    Peruby.define_module('Native::Math') do
+      export_ok :double
+      sub(:double, proto: '$') { |_env, args, _context| Peruby::Conv.to_num(args.first.get) * 2 }
+    end
+    stdout = StringIO.new
+
+    Peruby::CompileUnit.new(runtime: Peruby::Runtime.new(stdout:)).run(
+      'use Native::Math qw(double); print double(4);'
+    )
+
+    assert_equal '8', stdout.string
+  end
 end
