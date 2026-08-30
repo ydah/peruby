@@ -16,13 +16,13 @@ module Peruby
       @cache.clear
     end
 
-    def resolve(package, method, super_from: nil)
+    def resolve(package, method, super_from: nil, autoload: true)
       start = super_from ? parents(super_from) : [package]
       order = start.flat_map { |candidate| linearized(candidate) }.uniq
       order << 'UNIVERSAL' unless order.include?('UNIVERSAL')
       found = order.filter_map { |candidate| method_entry(candidate, method) }.first
       return found if found
-      return nil if method == 'DESTROY'
+      return nil if method == 'DESTROY' || !autoload
 
       autoload = order.filter_map { |candidate| method_entry(candidate, 'AUTOLOAD') }.first
       if autoload

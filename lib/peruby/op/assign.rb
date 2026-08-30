@@ -11,6 +11,9 @@ module Peruby
       end
 
       def run(env, context)
+        return assign_aggregate(env, context) if @operator == :'=' && @left.respond_to?(:aggregate_assignment?) &&
+                                                 @left.aggregate_assignment?
+
         target = @left.lvalue(env, :list)
         return assign_list(target, env, context) if target.is_a?(Array)
 
@@ -22,6 +25,10 @@ module Peruby
       def to_callable
         right = @right.to_callable
         lambda do |env, context|
+          if @operator == :'=' && @left.respond_to?(:aggregate_assignment?) && @left.aggregate_assignment?
+            next assign_aggregate(env, context, right.call(env, :list))
+          end
+
           target = @left.lvalue(env, :list)
           next assign_list(target, env, context) if target.is_a?(Array)
 
@@ -36,6 +43,12 @@ module Peruby
       end
 
       private
+
+      def assign_aggregate(env, context, cells = @right.run(env, :list))
+        values = cells.map(&:get)
+        @left.assign_values(env, values)
+        context == :list ? values.map { |value| Scalar.new(value) } : values.length
+      end
 
       def assign_list(targets, env, context)
         raise PerlError, 'Modification of a read-only value attempted' unless @operator == :'='

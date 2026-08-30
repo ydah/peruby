@@ -79,7 +79,7 @@ module Peruby
       end
 
       def scan_word
-        word = remaining.match(/\A[A-Za-z_]\w*(?:::\w+)*/)&.[](0)
+        word = remaining.match(/\A[A-Za-z_]\w*(?:::\w+)*(?:::)?/)&.[](0)
         return unless word
         return scan_quote_operator(word) if quote_operator?(word)
 

@@ -50,6 +50,19 @@ module Peruby
         value.respond_to?(:cells) ? value.cells.first : value
       end
 
+      def aggregate_assignment? = %i[array hash].include?(@sigil)
+
+      def assign_values(env, values)
+        target = lookup(env)
+        if @sigil == :array
+          target.cells.replace(values.map { |value| Scalar.new(value) })
+        else
+          target.cells.clear
+          values.each_slice(2) { |key, value| target.slot(Conv.to_str(key)).set(value) }
+        end
+        target
+      end
+
       def aggregate(env, kind, dereference: false)
         return dereference_aggregate(env, kind) if dereference
 

@@ -57,7 +57,11 @@ class Peruby::Parser::Grammar
       | STATE variable initializer_opt ';' { result = node(:State, val[1], val[2], token: val[0]) }
       | OUR variable initializer_opt ';' { result = node(:Our, package_variable(val[1]), val[2], token: val[0]) }
       | PACKAGE package_name ';' { @package = val[1]; result = node(:Nop, token: val[0]) }
-      | USE package_name use_args ';' { register_module_imports(val[1], val[2]); result = node(:Use, val[1], val[2], false, token: val[0]) }
+      | USE package_name use_args ';' {
+          register_module_imports(val[1], val[2])
+          register_mro(val[1], val[2])
+          result = node(:Use, val[1], val[2], false, token: val[0])
+        }
       | NO package_name use_args ';' { result = node(:Use, val[1], val[2], true, token: val[0]) }
       | USE CONSTANT STRING FATCOMMA assignment ';' {
           @known_subs[val[2].value] = ''
@@ -206,7 +210,7 @@ class Peruby::Parser::Grammar
           result = node(:List, words, token: val[0])
         }
       | BAREWORD { result = node(:Bareword, val[0].value, token: val[0]) }
-      | PACKAGE_NAME { result = node(:Literal, val[0].value, token: val[0]) }
+      | PACKAGE_NAME { result = node(:Literal, val[0].value.delete_suffix('::'), token: val[0]) }
       | variable
       | SCALAR_DEREF_OPEN expr RBRACE { result = node(:DereferenceExpr, :scalar, val[1], token: val[0]) }
       | ARRAY_DEREF_OPEN expr RBRACE { result = node(:DereferenceExpr, :array, val[1], token: val[0]) }
@@ -262,6 +266,7 @@ class Peruby::Parser::Grammar
     use_args
       : /* empty */ { result = [] }
       | QW { result = val[0].value.parts.first.split }
+      | STRING { result = [literal_value(val[0])] }
   end
 
 ---- header
@@ -318,7 +323,16 @@ def on_error(_token_id, token, _stack)
 end
 
 def node(name, *values, token:)
+  if name == :Call && values[0] == 'bless' && values[1].one?
+    values[1] << Node::Literal.new(@package, token&.file, token&.line)
+  end
   Node.const_get(name).new(*values, token&.file, token&.line)
+end
+
+def register_mro(module_name, imports)
+  return unless module_name == 'mro' && imports.first
+
+  @unit&.runtime&.mro&.set(@package, imports.first)
 end
 
 def variable(sigil, token)

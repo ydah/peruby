@@ -282,14 +282,24 @@ module Peruby
         value = case method
                 when 'isa', 'DOES' then env.runtime.mro.isa?(package, Conv.to_str(argument)) ? 1 : ''
                 when 'can' then can(package, Conv.to_str(argument), env)
-                when 'VERSION' then env.fetch(:scalar, "#{package}::VERSION").get
+                when 'VERSION' then version(package, argument, env)
                 end
         context == :list ? [Scalar.new(value)] : value
       end
 
       def can(package, method, env)
-        entry = env.runtime.mro.resolve(package, method)
+        entry = env.runtime.mro.resolve(package, method, autoload: false)
         entry && Ref.new(entry.last)
+      end
+
+      def version(package, required, env)
+        version = env.fetch(:scalar, "#{package}::VERSION").get
+        if !required.nil? && Conv.to_num(version) < Conv.to_num(required)
+          message = "#{package} version #{Conv.to_str(required)} required--this is only version #{Conv.to_str(version)}"
+          raise PerlError, message
+        end
+
+        version
       end
     end
 

@@ -384,7 +384,7 @@ module Peruby
       CORE = %w[
         strict warnings utf8 feature integer bytes vars lib parent base Exporter constant Carp Scalar::Util List::Util
         POSIX Data::Dumper Test::Builder Test::More Test::Simple File::Basename File::Spec File::Path File::Temp Cwd
-        Getopt::Long JSON::PP Encode Time::HiRes Digest::MD5 Digest::SHA Storable Fcntl Errno overload
+        Getopt::Long JSON::PP Encode Time::HiRes Digest::MD5 Digest::SHA Storable Fcntl Errno overload mro
       ].freeze
 
       def initialize(module_name, imports, disable)

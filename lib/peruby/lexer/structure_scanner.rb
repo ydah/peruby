@@ -78,6 +78,7 @@ module Peruby
         advance(operator)
         type = OPERATORS.fetch(operator)
         @after_arrow = true if type == :ARROW
+        @indirect_print = false if type == :';'
         type == :';' ? @state.statement! : operator_term_transition(type)
         [type, operator]
       end
