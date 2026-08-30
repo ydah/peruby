@@ -20,11 +20,11 @@ fallback with the same harness:
 
 | benchmark | P14 tree (s) | compiled (s) | speedup |
 |---|---:|---:|---:|
-| fib.pl | 0.3273 | 0.2536 | 1.29x |
-| loop.pl | 0.4483 | 0.2231 | 2.01x |
-| method.pl | 0.5580 | 0.3986 | 1.40x |
-| regexp.pl | 0.9611 | 0.2375 | 4.05x |
-| total | 2.2947 | 1.1128 | 2.06x |
+| fib.pl | 0.3672 | 0.2766 | 1.33x |
+| loop.pl | 0.5486 | 0.2840 | 1.93x |
+| method.pl | 0.6302 | 0.4531 | 1.39x |
+| regexp.pl | 1.5173 | 0.2987 | 5.08x |
+| total | 3.0633 | 1.3124 | 2.33x |
 
 The loop target of at least 30%, the fib target of at least 20%, and the 2x
 combined execution target are met. Use `INTERPRETER=tree` for
