@@ -212,8 +212,7 @@ module Peruby
         return subject if replacement.empty? && !@quote.modifiers.include?('d')
         return subject.delete(search) if replacement.empty?
 
-        result = subject.tr(search, replacement)
-        @quote.modifiers.include?('s') ? result.squeeze(replacement) : result
+        @quote.modifiers.include?('s') ? subject.tr_s(search, replacement) : subject.tr(search, replacement)
       end
     end
 
@@ -238,7 +237,7 @@ module Peruby
       def split(subject, pattern, limit)
         pattern = pattern.target if pattern.is_a?(Ref)
         return subject.strip.split(/\s+/, split_limit(limit)) if pattern == ' '
-        return subject.each_char.to_a if pattern == ''
+        return subject.split('', split_limit(limit)) if pattern == ''
 
         subject.split(pattern, split_limit(limit))
       end

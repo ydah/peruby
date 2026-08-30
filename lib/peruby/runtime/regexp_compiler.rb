@@ -15,6 +15,7 @@ module Peruby
     def transform(pattern, modifiers = '')
       raise CompileError, 'Regexp code execution is not supported' if pattern.match?(/\(\?\??\{/)
 
+      pattern = pattern.gsub(/\(\?\^([isx]*):/) { "(?#{Regexp.last_match(1).tr('s', 'm')}:" }
       source = rewrite(pattern, multiline: modifiers.include?('m'))
       source = extended_character_classes(source) if modifiers.include?('xx')
       source = ascii_classes(source) if modifiers.include?('a')

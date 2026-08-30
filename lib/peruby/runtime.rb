@@ -86,15 +86,17 @@ module Peruby
 
     def call(code, arguments, context)
       validate_prototype(code, arguments.length)
-      loop do
-        env = code.environment.fork(want: context, package: code.package, state_owner: code)
-        env.bind(:array, '_', PerlArray.new(arguments))
-        result = code.body.run_subroutine(env, context)
-        if result.is_a?(GotoRequest)
-          code = result.code
-          next
+      with_match_scope do
+        loop do
+          env = code.environment.fork(want: context, package: code.package, state_owner: code)
+          env.bind(:array, '_', PerlArray.new(arguments))
+          result = code.body.run_subroutine(env, context)
+          if result.is_a?(GotoRequest)
+            code = result.code
+            next
+          end
+          return context == :list ? Array(result).map(&:copy) : result
         end
-        return context == :list ? Array(result).map(&:copy) : result
       end
     end
 

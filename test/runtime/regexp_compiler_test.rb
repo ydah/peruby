@@ -21,6 +21,7 @@ class RegexpCompilerTest < Minitest::Test
     assert_equal ['(a)\\g<1>\\g<0>', 0], Peruby::RegexpCompiler.transform('(a)(?1)(?R)')
     assert_equal ['[0-9][^A-Za-z0-9_]', 0], Peruby::RegexpCompiler.transform('\\d\\W', 'a')
     assert_equal ['[ab]', Regexp::EXTENDED], Peruby::RegexpCompiler.transform("[ a # note\n b ]", 'xx')
+    assert Peruby::RegexpCompiler.compile('(?^i:foo)').match?('FOO')
   end
 
   def test_rejects_regexp_code_execution
