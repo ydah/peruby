@@ -39,7 +39,9 @@ module Peruby
       private
 
       def simple_interpolation?
-        @value.interpolate && !@value.parts.first.include?('\\')
+        source = @value.parts.first
+        complex = source.include?('$$') || source.include?('$#') || source.match?(/[$@](?:\{|\w+(?:->)?[\[{])/)
+        @value.interpolate && !source.include?('\\') && !complex
       end
 
       def interpolated_callable

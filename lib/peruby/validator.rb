@@ -77,6 +77,21 @@ module Peruby
       error(node, "Bareword \"#{node.value}\" not allowed while strict subs in use") if state.strict.include?('subs')
     end
 
+    def visit_literal(node, state)
+      value = node.value
+      source = value.body if value.is_a?(Lexer::Heredoc) && value.interpolate
+      source = value.parts.first if value.is_a?(Lexer::Quote) && value.interpolate
+      return unless source
+
+      source.scan(/(?<!\\)([$@])(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/) do |sigil, braced, plain|
+        kind = sigil == '$' ? :scalar : :array
+        visit_variable(Node::Variable.new(kind, braced || plain, node.file, node.line), state)
+      end
+      source.scan(/(?<!\\)\$#([A-Za-z_]\w*)/) do |name|
+        visit_variable(Node::Variable.new(:array, name.first, node.file, node.line), state)
+      end
+    end
+
     def visit_element(node, state)
       visit(node.container, state)
       visit(node.key, state) unless node.kind == :hash && node.key.is_a?(Node::Bareword)

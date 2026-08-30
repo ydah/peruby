@@ -18,5 +18,7 @@ class InterpolationTest < Minitest::Test
 
   def test_case_and_quote_modifiers
     assert_equal 'VALUE value Value value a\\+b', expand('\\U$x\\E \\L$x\\E \\uvalue\\E \\lValue\\E \\Qa+b\\E')
+    assert_equal 'ABcdef Foo Foo fOO', expand('\\Uab\\Lcd\\Eef\\E \\L\\uFOO\\E \\ufoo \\lFOO')
+    assert_equal 'a\\+b c+d', expand('\\Qa+b\\E c+d')
   end
 end

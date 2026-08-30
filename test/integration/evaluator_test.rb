@@ -156,6 +156,21 @@ class EvaluatorTest < Minitest::Test
     assert_equal "value=2\nheredoc=2\n", execute(source)
   end
 
+  def test_recursive_interpolation_forms
+    source = <<~'PERL'
+      my $x="X"; my $k="a"; my %h=(a=>["A","B"]); my %s=(a=>"A",b=>"C");
+      my @a=(1,2,3); my $r=\@a;
+      print "$x:${x}:$h{$k}[0]:$h{a}[1]:@a[0,2]:@s{qw(a b)}:@{$r}:$#a";
+    PERL
+    assert_equal 'X:X:A:B:1 3:A C:1 2 3:2', execute(source)
+
+    source = %q{sub f { return "ok"; } my @a=(1,2); print "@{[ map { $_*2 } @a ]}:${\ f() }";}
+    assert_equal '2 4:ok', execute(source)
+    assert_equal 'x->method', execute('my $obj="x"; print "$obj->method";')
+    assert_equal '$x:@a', execute('my $x=1; my @a=(2); print "\\$x:\\@a";')
+    assert_raises(Peruby::CompileError) { execute('use strict; print "text@example.com";') }
+  end
+
   def test_backticks_capture_output_and_set_wait_status
     assert_equal 'hi:0', execute('my $out=`printf hi`; print $out,":",$?;')
     assert_equal '768', execute('`/bin/sh -c "exit 3"`; print $?;')
