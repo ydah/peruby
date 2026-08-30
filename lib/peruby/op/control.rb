@@ -75,7 +75,7 @@ module Peruby
                     end
         operation.run(env, context)
       rescue Error => e
-        env.fetch(:scalar, '@').set(e.message)
+        env.fetch(:scalar, '@').set(env.runtime.error_message(e.message))
         context == :list ? [] : nil
       end
     end

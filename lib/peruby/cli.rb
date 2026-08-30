@@ -5,13 +5,14 @@ require 'optparse'
 module Peruby
   # Command-line entry point for the interpreter.
   class CLI
-    def self.run(argv, out: $stdout)
-      new(argv, out:).run
+    def self.run(argv, out: $stdout, err: $stderr)
+      new(argv, out:, err:).run
     end
 
-    def initialize(argv, out:)
+    def initialize(argv, out:, err:)
       @argv = argv
       @out = out
+      @err = err
     end
 
     def run
@@ -21,8 +22,15 @@ module Peruby
       return dump_ast if @dump_ast
 
       execute
-    rescue OptionParser::ParseError, CompileError => e
-      warn e.message
+    rescue OptionParser::ParseError => e
+      @err.puts e.message
+      1
+    rescue CompileError => e
+      @err.puts e.message
+      @err.puts "Execution of #{@file} aborted due to compilation errors." if @file
+      1
+    rescue PerlError => e
+      @err.print @runtime.error_message(e.message)
       1
     end
 
@@ -40,38 +48,42 @@ module Peruby
         options.on('-e CODE', 'Execute one line of program') { |code| @code = code }
         options.on('-E CODE', 'Execute one line with features enabled') { |code| @code = code }
         options.on('-c', 'Check syntax only') { @check = true }
+        options.on('-I DIRECTORY', 'Add a module search path') { |path| (@include_paths ||= []) << path }
         options.on('--refcount', 'Run DESTROY when tracked references are released') { @refcount = true }
       end
     end
 
     def dump_tokens
-      file = @argv.shift or raise CompileError, 'no program file supplied'
-      Lexer.new(File.read(file), file:).each { |token| @out.puts token }
+      @file = @argv.shift or raise CompileError, 'no program file supplied'
+      Lexer.new(File.read(@file), file: @file).each { |token| @out.puts token }
       0
     end
 
     def dump_ast
-      file = @argv.shift or raise CompileError, 'no program file supplied'
-      @out.puts Parser.parse(File.read(file), file:).to_sexp.inspect
+      @file = @argv.shift or raise CompileError, 'no program file supplied'
+      @out.puts Parser.parse(File.read(@file), file: @file).to_sexp.inspect
       0
     end
 
     def execute
-      file = @code ? '-e' : @argv.shift
-      raise CompileError, 'no program supplied' unless file
+      @file = @code ? '-e' : @argv.shift
+      raise CompileError, 'no program supplied' unless @file
 
-      source = @code || File.read(file)
-      runtime = Runtime.new(stdout: @out, refcount: @refcount)
-      unit = CompileUnit.new(runtime:, file:)
-      operation = unit.compile(source)
+      source = @code || File.read(@file)
+      @runtime = Runtime.new(stdout: @out, stderr: @err, refcount: @refcount)
+      Array(@include_paths).reverse_each do |path|
+        @runtime.stash.glob('INC').array.cells.unshift(Scalar.new(path))
+      end
+      unit = CompileUnit.new(runtime: @runtime, file: @file)
       if @check
-        @out.puts "#{file} syntax OK"
+        unit.compile(source)
+        @out.puts "#{@file} syntax OK"
       else
-        operation.run(unit.runtime.env, :void)
+        unit.run(source)
       end
       0
     ensure
-      runtime&.shutdown
+      @runtime&.shutdown
     end
   end
 end

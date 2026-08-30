@@ -39,6 +39,18 @@ namespace :oracle do
   end
 end
 
+namespace :compat do
+  desc 'Report compatibility for the migrated perl op tests'
+  task :perl do
+    ruby 'tools/compat_report.rb'
+  end
+
+  desc 'Report compatibility for unpacked CPAN distributions'
+  task :cpan do
+    ruby 'tools/cpan_report.rb', *ENV.fetch('DISTS', '').split
+  end
+end
+
 desc 'Run RuboCop'
 task :rubocop do
   sh 'rubocop', '--cache', 'false'

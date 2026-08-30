@@ -39,6 +39,6 @@ class PhaseEvalIntegrationTest < Minitest::Test
 
     Peruby::CompileUnit.new(runtime:).run('my $x=eval { die "boom"; }; print defined($x),":",$@;')
 
-    assert_equal ':boom', stdout.string
+    assert_equal ":boom at -e line 1.\n", stdout.string
   end
 end

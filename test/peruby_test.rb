@@ -3,6 +3,7 @@
 require 'test_helper'
 require 'peruby/cli'
 require 'tempfile'
+require 'tmpdir'
 
 class PerubyTest < Minitest::Test
   def test_has_a_version
@@ -49,5 +50,33 @@ class PerubyTest < Minitest::Test
     output.rewind
     assert_equal 0, Peruby::CLI.run(['-c', '-e', '1 + 1;'], out: output)
     assert_equal "-e syntax OK\n", output.string
+  end
+
+  def test_cli_formats_compile_and_runtime_errors
+    error = StringIO.new
+
+    assert_equal 0, Peruby::CLI.run(['-e', 'warn "careful";'], err: error)
+    assert_equal "careful at -e line 1.\n", error.string
+
+    error.truncate(0)
+    error.rewind
+    assert_equal 1, Peruby::CLI.run(['-e', 'die "boom";'], err: error)
+    assert_equal "boom at -e line 1.\n", error.string
+
+    error.truncate(0)
+    error.rewind
+    assert_equal 1, Peruby::CLI.run(['-e', '1 + ;'], err: error)
+    assert_match(/syntax error at -e line 1/, error.string)
+    assert_match(/Execution of -e aborted due to compilation errors\./, error.string)
+  end
+
+  def test_cli_adds_module_search_path
+    Dir.mktmpdir do |directory|
+      File.write(File.join(directory, 'Example.pm'), 'package Example; print "M"; 1;')
+      output = StringIO.new
+
+      assert_equal 0, Peruby::CLI.run(['-I', directory, '-e', 'use Example; print "S";'], out: output)
+      assert_equal 'MS', output.string
+    end
   end
 end

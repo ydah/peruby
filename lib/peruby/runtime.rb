@@ -7,7 +7,7 @@ require_relative 'runtime/code'
 module Peruby
   # Process-wide interpreter state.
   class Runtime
-    attr_reader :stash, :stdout, :stderr, :match_state, :mro, :module_loader, :test_builder
+    attr_reader :stash, :stdout, :stderr, :match_state, :mro, :module_loader, :test_builder, :current_file
 
     # rubocop:disable-next Metrics/AbcSize
     def initialize(stdin: $stdin, stdout: $stdout, stderr: $stderr, refcount: false)
@@ -21,6 +21,7 @@ module Peruby
       @destroyed = {}.compare_by_identity
       @module_loader = ModuleLoader.new(self)
       @test_builder = TestBuilder.new(stdout)
+      @current_file = '-e'
       @phases = Hash.new { |phases, name| phases[name] = [] }
       @stash.glob('"').scalar.set(' ')
       @stash.glob(',').scalar.set(nil)
@@ -53,6 +54,18 @@ module Peruby
       yield
     ensure
       @match_state = previous
+    end
+
+    def with_file(file)
+      previous = @current_file
+      @current_file = file
+      yield
+    ensure
+      @current_file = previous
+    end
+
+    def error_message(message)
+      message.end_with?("\n") ? message : "#{message} at #{@current_file} line 1.\n"
     end
 
     def call(code, arguments, context)

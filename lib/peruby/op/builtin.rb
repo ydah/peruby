@@ -48,8 +48,7 @@ module Peruby
         when 'chr' then Conv.to_num(args[0]).to_i.chr(Encoding::UTF_8)
         when 'ord' then Conv.to_str(args[0]).codepoints.first || 0
         when 'quotemeta' then Regexp.escape(Conv.to_str(args[0]))
-        when 'index' then Conv.to_str(args[0]).index(Conv.to_str(args[1]), args[2] && Conv.to_num(args[2]).to_i) || -1
-        when 'rindex' then Conv.to_str(args[0]).rindex(Conv.to_str(args[1]), args[2] && Conv.to_num(args[2]).to_i) || -1
+        when 'index', 'rindex' then string_index(args)
         when 'substr' then substring(args)
         when 'join' then list_values(env).drop(1).map { |value| Conv.to_str(value) }.join(Conv.to_str(args[0]))
         when 'sprintf' then Sprintf.format(Conv.to_str(args[0]), list_values(env).drop(1))
@@ -132,7 +131,7 @@ module Peruby
         when 'rename', 'link', 'symlink' then File.public_send(@name, *args.map { |value| Conv.to_str(value) }) && 1
         when 'readlink' then File.readlink(Conv.to_str(args[0]))
         when 'system' then system(*list_values(env).map { |value| Conv.to_str(value) }) ? 1 : ''
-        when 'warn' then env.runtime.stderr.print(list_values(env).map { |value| Conv.to_str(value) }.join) && 1
+        when 'warn' then warn_message(env)
         when 'die' then raise PerlError, list_values(env).map { |value| Conv.to_str(value) }.join
         end
       rescue SystemCallError, IOError => e
@@ -193,6 +192,19 @@ module Peruby
 
         string[offset, length] = Conv.to_str(args[3])
         value
+      end
+
+      def string_index(args)
+        string = Conv.to_str(args[0])
+        needle = Conv.to_str(args[1])
+        offset = args[2] && Conv.to_num(args[2]).to_i
+        (offset ? string.public_send(@name, needle, offset) : string.public_send(@name, needle)) || -1
+      end
+
+      def warn_message(env)
+        message = list_values(env).map { |value| Conv.to_str(value) }.join
+        env.runtime.stderr.print(env.runtime.error_message(message))
+        1
       end
 
       def reverse(env, context)
