@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
-require_relative "peruby/version"
+require_relative 'peruby/version'
+require_relative 'peruby/errors'
 
-module Peruby
-  class Error < StandardError; end
-  # Your code goes here...
-end
+# Pure Ruby implementation of a Perl 5 interpreter.
+module Peruby; end
