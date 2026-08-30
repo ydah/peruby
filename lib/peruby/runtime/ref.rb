@@ -14,7 +14,7 @@ module Peruby
     def kind
       return 'REF' if @target.is_a?(Scalar) && @target.get.is_a?(Ref)
 
-      { Scalar => 'SCALAR', PerlArray => 'ARRAY', PerlHash => 'HASH', Glob => 'GLOB' }
+      { Scalar => 'SCALAR', PerlArray => 'ARRAY', PerlHash => 'HASH', Glob => 'GLOB', Regexp => 'Regexp' }
         .fetch(@target.class, @target.respond_to?(:call) ? 'CODE' : nil)
     end
 

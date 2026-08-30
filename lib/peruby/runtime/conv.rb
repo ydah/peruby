@@ -76,9 +76,20 @@ module Peruby
     private_class_method :format_float
 
     def ref_to_str(ref)
+      return regexp_to_str(ref.target) if ref.target.is_a?(Regexp)
+
       prefix = ref.blessed ? "#{ref.blessed}=" : ''
       "#{prefix}#{ref.kind}(0x#{ref.target.object_id.to_s(16)})"
     end
     private_class_method :ref_to_str
+
+    def regexp_to_str(regexp)
+      flags = +''
+      flags << 'i' if regexp.options.anybits?(Regexp::IGNORECASE)
+      flags << 's' if regexp.options.anybits?(Regexp::MULTILINE)
+      flags << 'x' if regexp.options.anybits?(Regexp::EXTENDED)
+      "(?^#{flags}:#{regexp.source})"
+    end
+    private_class_method :regexp_to_str
   end
 end

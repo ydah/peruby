@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class Peruby::Parser::Grammar
-  token NUMBER VERSION STRING ISTRING HEREDOC BAREWORD PACKAGE_NAME FUNC
+  token NUMBER VERSION STRING ISTRING HEREDOC MATCH QR SUBST TRANS BAREWORD PACKAGE_NAME FUNC LISTOP
         SCALAR_VAR ARRAY_VAR HASH_VAR CODE_VAR GLOB_VAR SPECIAL_VAR ARRAY_LAST SCALAR_DEREF
         HASHREF_LBRACE SUBSCRIPT_LBRACE FILEHANDLE
         PRINT MY OUR LOCAL STATE RETURN IF ELSIF ELSE UNLESS WHILE UNTIL SUB SUB_NAME FOR FOREACH
@@ -14,6 +14,7 @@ class Peruby::Parser::Grammar
   prechigh
     right POW
     right '!' '~' UMINUS REFGEN
+    left MATCHOP NOTMATCHOP
     left '*' '/' '%' REPEAT
     left '+' '-' '.'
     left '<' '>' LE GE SLT SGT SLE SGE
@@ -24,6 +25,7 @@ class Peruby::Parser::Grammar
     right '?' ':'
     right '=' ASSIGNOP
     left ','
+    right LISTOP
     right NOT
     left AND
     left OR XOR
@@ -81,6 +83,7 @@ class Peruby::Parser::Grammar
 
     assignment
       : ternary
+      | LISTOP expr { result = node(:Call, val[0].value, list_items(val[1]), token: val[0]) }
       | unary '=' assignment { result = node(:Assign, :'=', val[0], val[2], token: token_of(val[0])) }
       | unary ASSIGNOP assignment { result = node(:Assign, val[1].value.to_sym, val[0], val[2], token: val[1]) }
 
@@ -116,6 +119,8 @@ class Peruby::Parser::Grammar
       | binary OROR binary { result = binary(:or, val) }
       | binary DORDOR binary { result = binary(:defined_or, val) }
       | binary DOTDOT binary { result = binary(:range, val) }
+      | binary MATCHOP binary { result = node(:Bind, val[0], val[2], false, token: val[1]) }
+      | binary NOTMATCHOP binary { result = node(:Bind, val[0], val[2], true, token: val[1]) }
 
     unary
       : postfix
@@ -143,6 +148,10 @@ class Peruby::Parser::Grammar
       | STRING { result = node(:Literal, literal_value(val[0]), token: val[0]) }
       | ISTRING { result = node(:Literal, val[0].value, token: val[0]) }
       | HEREDOC { result = node(:Literal, val[0].value, token: val[0]) }
+      | MATCH { result = node(:Match, val[0].value, token: val[0]) }
+      | QR { result = node(:Regexp, val[0].value, token: val[0]) }
+      | SUBST { result = node(:Substitute, val[0].value, token: val[0]) }
+      | TRANS { result = node(:Transliterate, val[0].value, token: val[0]) }
       | BAREWORD { result = node(:Literal, val[0].value, token: val[0]) }
       | PACKAGE_NAME { result = node(:Literal, val[0].value, token: val[0]) }
       | variable

@@ -11,9 +11,9 @@ module Peruby
       @want = want
     end
 
-    def with_scope
+    def with_scope(&)
       @scopes << {}
-      yield
+      @runtime.with_match_scope(&)
     ensure
       @scopes.pop
     end
@@ -35,6 +35,9 @@ module Peruby
     end
 
     def fetch(sigil, name)
+      match_value = @runtime.match_state.fetch(sigil, name)
+      return match_value if match_value
+
       scope = @scopes.reverse_each.find { |candidate| candidate.key?([sigil, name]) }
       return scope[[sigil, name]] if scope
 

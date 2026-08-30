@@ -10,6 +10,7 @@ require_relative 'op/io'
 require_relative 'op/call'
 require_relative 'op/loop'
 require_relative 'op/element'
+require_relative 'op/regexp'
 
 module Peruby
   # Converts immutable syntax nodes into executable operation trees.
@@ -39,6 +40,11 @@ module Peruby
     def compile_list(node) = Op::List.new(node.items.map { |item| compile(item) })
     def compile_array_literal(node) = Op::ArrayLiteral.new(node.items.map { |item| compile(item) })
     def compile_hash_literal(node) = Op::HashLiteral.new(node.items.map { |item| compile(item) })
+    def compile_match(node) = Op::Match.new(node.quote)
+    def compile_regexp(node) = Op::RegexpLiteral.new(node.quote)
+    def compile_bind(node) = Op::Bind.new(compile(node.subject), compile(node.pattern), node.negated)
+    def compile_substitute(node) = Op::Substitute.new(node.quote)
+    def compile_transliterate(node) = Op::Transliterate.new(node.quote)
 
     def compile_my(node)
       initializer = node.initializer && compile(node.initializer)
@@ -59,7 +65,19 @@ module Peruby
     def compile_print(node) = Op::Print.new(node.handle, node.arguments && compile(node.arguments))
     def compile_sub_def(node) = Op::SubDef.new(node.name, compile(node.body))
     def compile_anon_sub(node) = Op::AnonSub.new(compile(node.body))
-    def compile_call(node) = Op::Call.new(node.name, Op::List.new(node.arguments.map { |item| compile(item) }))
+
+    def compile_call(node)
+      return compile_split(node) if node.name == 'split'
+
+      Op::Call.new(node.name, Op::List.new(node.arguments.map { |item| compile(item) }))
+    end
+
+    def compile_split(node)
+      arguments = node.arguments.map do |item|
+        item.is_a?(Node::Match) ? Op::RegexpLiteral.new(item.quote) : compile(item)
+      end
+      Op::Split.new(arguments)
+    end
 
     def compile_code_call(node)
       Op::CodeCall.new(compile(node.receiver), Op::List.new(node.arguments.map { |item| compile(item) }))

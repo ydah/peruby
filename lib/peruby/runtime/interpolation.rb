@@ -15,12 +15,26 @@ module Peruby
       text = escapes(raw)
       return text unless quote.interpolate
 
-      text = text.gsub(/([$@])(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/) do
+      text = text.gsub(variable_pattern) do
         sigil = Regexp.last_match(1) == '$' ? :scalar : :array
         name = Regexp.last_match(2) || Regexp.last_match(3)
         interpolate(env.fetch(sigil, name), sigil, env)
       end
       cases(text).gsub(ESCAPED_DOLLAR, '$').gsub(ESCAPED_ARRAY, '@')
+    end
+
+    def pattern(quote, env)
+      raw = quote.parts.first.gsub('\\$', ESCAPED_DOLLAR).gsub('\\@', ESCAPED_ARRAY)
+      text = raw.gsub(variable_pattern) do
+        sigil = Regexp.last_match(1) == '$' ? :scalar : :array
+        name = Regexp.last_match(2) || Regexp.last_match(3)
+        interpolate(env.fetch(sigil, name), sigil, env)
+      end
+      text.gsub(ESCAPED_DOLLAR, '\\$').gsub(ESCAPED_ARRAY, '\\@')
+    end
+
+    def variable_pattern
+      /([$@])(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*|\d+|[&`'+]))/
     end
 
     def escapes(text)

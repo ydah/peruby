@@ -7,12 +7,13 @@ require_relative 'runtime/code'
 module Peruby
   # Process-wide interpreter state.
   class Runtime
-    attr_reader :stash, :stdout, :stderr
+    attr_reader :stash, :stdout, :stderr, :match_state
 
     def initialize(stdout: $stdout, stderr: $stderr)
       @stash = Stash.new
       @stdout = stdout
       @stderr = stderr
+      @match_state = MatchState.new
       @stash.glob('"').scalar.set(' ')
       @stash.glob(',').scalar.set(nil)
       @stash.glob('\\').scalar.set(nil)
@@ -24,6 +25,17 @@ module Peruby
 
     def output(handle)
       handle == 'STDERR' ? @stderr : @stdout
+    end
+
+    def match!(match, subject)
+      @match_state = MatchState.new(match, subject)
+    end
+
+    def with_match_scope
+      previous = @match_state
+      yield
+    ensure
+      @match_state = previous
     end
 
     def call(code, arguments, context)

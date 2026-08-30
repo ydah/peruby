@@ -49,5 +49,10 @@ module Peruby
     define :MethodCall, :receiver, :name, :arguments
     define :ArrayLiteral, :items
     define :HashLiteral, :items
+    define :Match, :quote
+    define :Bind, :subject, :pattern, :negated
+    define :Regexp, :quote
+    define :Substitute, :quote
+    define :Transliterate, :quote
   end
 end
