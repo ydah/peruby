@@ -3,12 +3,13 @@
 module Peruby
   module Op
     # Standard-library-backed Perl built-ins that do not need custom syntax.
-    class Builtin < Base
+    class Builtin < Base # rubocop:disable Metrics/ClassLength
       NAMES = %w[
         open close binmode seek tell fileno eof length substr index rindex uc lc ucfirst lcfirst reverse join sprintf
         chomp chop chr ord quotemeta pop shift unshift splice keys values sort defined scalar wantarray abs int sqrt sin
         cos atan2 exp log hex oct rand srand time localtime gmtime sleep pack unpack mkdir rmdir unlink rename link
         symlink readlink truncate system warn die sum min max minstr maxstr
+        plan ok is isnt like is_deeply pass fail subtest done_testing diag
       ].freeze
 
       def self.supports?(name) = NAMES.include?(name)
@@ -58,6 +59,18 @@ module Peruby
         when 'max' then list_values(env).max_by { |value| Conv.to_num(value) }
         when 'minstr' then list_values(env).min_by { |value| Conv.to_str(value) }
         when 'maxstr' then list_values(env).max_by { |value| Conv.to_str(value) }
+        when 'plan' then env.runtime.test_builder.plan(Conv.to_num(args.last).to_i)
+        when 'ok' then env.runtime.test_builder.ok(Conv.truthy?(args[0]), Conv.to_str(args[1]))
+        when 'pass' then env.runtime.test_builder.ok(true, Conv.to_str(args[0]))
+        when 'fail' then env.runtime.test_builder.ok(false, Conv.to_str(args[0]))
+        when 'is' then env.runtime.test_builder.ok(equal?(args[0], args[1]), Conv.to_str(args[2]))
+        when 'isnt' then env.runtime.test_builder.ok(!equal?(args[0], args[1]), Conv.to_str(args[2]))
+        when 'like' then env.runtime.test_builder.ok(like?(args[0], args[1]), Conv.to_str(args[2]))
+        when 'is_deeply'
+          env.runtime.test_builder.ok(deep_value(args[0]) == deep_value(args[1]), Conv.to_str(args[2]))
+        when 'done_testing' then env.runtime.test_builder.done_testing
+        when 'subtest' then subtest(env, args)
+        when 'diag' then env.runtime.stderr.puts("# #{Conv.to_str(args[0])}") && 1
         when 'hex' then Conv.to_str(args[0]).to_i(16)
         when 'oct' then Conv.to_str(args[0]).to_i(8)
         when 'rand' then rand(args[0] ? Conv.to_num(args[0]) : 1.0)
@@ -95,6 +108,36 @@ module Peruby
 
       def scalar_values(env) = @arguments.map { |argument| argument.run(env, :scalar) }
       def list_values(env) = @arguments.flat_map { |argument| argument.run(env, :list) }.map(&:get)
+
+      def equal?(left, right)
+        return Conv.to_num(left) == Conv.to_num(right) if left.is_a?(Numeric) || right.is_a?(Numeric)
+
+        Conv.to_str(left) == Conv.to_str(right)
+      end
+
+      def like?(value, pattern)
+        regexp = pattern.is_a?(Ref) ? pattern.target : pattern
+        regexp.is_a?(Regexp) && regexp.match?(Conv.to_str(value))
+      end
+
+      def deep_value(value)
+        if value.is_a?(Ref) && value.target.is_a?(PerlArray)
+          return value.target.cells.map { |cell| deep_value(cell.get) }
+        end
+        if value.is_a?(Ref) && value.target.is_a?(PerlHash)
+          return value.target.cells.to_h { |key, cell| [key, deep_value(cell.get)] }
+        end
+
+        value
+      end
+
+      def subtest(env, args)
+        code = args[1]
+        code = code.target if code.is_a?(Ref) && code.kind == 'CODE'
+        raise PerlError, 'subtest requires a code reference' unless code.is_a?(Code)
+
+        env.runtime.test_builder.subtest(Conv.to_str(args[0])) { env.runtime.call(code, [], :void) }
+      end
 
       def substring(args)
         string = Conv.to_str(args[0])
@@ -256,7 +299,7 @@ module Peruby
 
     # Compile-time pragmas and registered core modules; loading expands in P12.
     class Use < Base
-      CORE = %w[strict warnings utf8 feature integer List::Util].freeze
+      CORE = %w[strict warnings utf8 feature integer List::Util Test::More Test::Simple].freeze
 
       def initialize(module_name, imports, disable)
         @module_name = module_name
@@ -269,6 +312,7 @@ module Peruby
         if CORE.include?(@module_name) && !@disable
           env.fetch(:hash, 'INC').slot("#{@module_name.gsub('::', '/')}.pm").set('(peruby internal)')
         end
+        env.runtime.test_builder.plan(@imports.last) if @module_name == 'Test::More' && @imports.first == 'tests'
         context == :list ? [Scalar.new(1)] : 1
       end
     end

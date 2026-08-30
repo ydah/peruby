@@ -56,11 +56,16 @@ class Peruby::Parser::Grammar
       | MY variable initializer_opt ';' { result = node(:My, val[1], val[2], token: val[0]) }
       | OUR variable initializer_opt ';' { result = node(:Our, package_variable(val[1]), val[2], token: val[0]) }
       | PACKAGE package_name ';' { @package = val[1]; result = node(:Nop, token: val[0]) }
-      | USE package_name use_args ';' { register_imports(val[2]); result = node(:Use, val[1], val[2], false, token: val[0]) }
+      | USE package_name use_args ';' { register_module_imports(val[1], val[2]); result = node(:Use, val[1], val[2], false, token: val[0]) }
       | NO package_name use_args ';' { result = node(:Use, val[1], val[2], true, token: val[0]) }
       | USE CONSTANT STRING FATCOMMA assignment ';' {
           @known_subs[val[2].value] = ''
           result = node(:Constant, qualify(val[2].value), val[4], token: val[0])
+        }
+      | USE package_name STRING FATCOMMA assignment ';' {
+          register_module_imports(val[1], [])
+          option = val[4].is_a?(Node::Literal) ? val[4].value : nil
+          result = node(:Use, val[1], [val[2].value, option], false, token: val[0])
         }
       | BEGIN block { phase(:begin, val[1], val[0]); result = node(:Nop, token: val[0]) }
       | CHECK block { phase(:check, val[1], val[0]); result = node(:Nop, token: val[0]) }
@@ -265,8 +270,10 @@ def parse(source, file: '-e', known_subs: {}, unit: nil)
   do_parse
 end
 
-def register_imports(imports)
-  imports.each { |name| @known_subs[name] = '' }
+def register_module_imports(module_name, imports)
+  defaults = { 'Test::More' => %w[plan ok is isnt like is_deeply pass fail subtest done_testing diag],
+               'Test::Simple' => %w[plan ok], 'List::Util' => %w[sum min max minstr maxstr] }
+  (imports.empty? ? defaults.fetch(module_name, []) : imports).each { |name| @known_subs[name] = :listop }
 end
 
 def phase(kind, block, token)

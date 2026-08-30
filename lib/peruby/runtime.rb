@@ -7,7 +7,7 @@ require_relative 'runtime/code'
 module Peruby
   # Process-wide interpreter state.
   class Runtime
-    attr_reader :stash, :stdout, :stderr, :match_state, :mro, :module_loader
+    attr_reader :stash, :stdout, :stderr, :match_state, :mro, :module_loader, :test_builder
 
     # rubocop:disable-next Metrics/AbcSize
     def initialize(stdin: $stdin, stdout: $stdout, stderr: $stderr, refcount: false)
@@ -20,6 +20,7 @@ module Peruby
       @objects = {}.compare_by_identity
       @destroyed = {}.compare_by_identity
       @module_loader = ModuleLoader.new(self)
+      @test_builder = TestBuilder.new(stdout)
       @phases = Hash.new { |phases, name| phases[name] = [] }
       @stash.glob('"').scalar.set(' ')
       @stash.glob(',').scalar.set(nil)
