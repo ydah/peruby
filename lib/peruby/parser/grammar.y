@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class Peruby::Parser::Grammar
-  token NUMBER VERSION STRING ISTRING HEREDOC MATCH QR SUBST TRANS BAREWORD PACKAGE_NAME FUNC LISTOP NAMED_UNARY PROTOTYPE
+  token NUMBER VERSION STRING ISTRING HEREDOC BACKTICK MATCH QR SUBST TRANS BAREWORD PACKAGE_NAME FUNC LISTOP NAMED_UNARY PROTOTYPE
         SCALAR_VAR ARRAY_VAR HASH_VAR CODE_VAR GLOB_VAR SPECIAL_VAR ARRAY_LAST
         SCALAR_DEREF ARRAY_DEREF HASH_DEREF CODE_DEREF
         SCALAR_DEREF_OPEN ARRAY_DEREF_OPEN HASH_DEREF_OPEN CODE_DEREF_OPEN
@@ -195,6 +195,7 @@ class Peruby::Parser::Grammar
       | STRING { result = node(:Literal, literal_value(val[0]), token: val[0]) }
       | ISTRING { result = node(:Literal, val[0].value, token: val[0]) }
       | HEREDOC { result = node(:Literal, val[0].value, token: val[0]) }
+      | BACKTICK { result = node(:Literal, val[0].value, token: val[0]) }
       | MATCH { result = node(:Match, val[0].value, token: val[0]) }
       | QR { result = node(:Regexp, val[0].value, token: val[0]) }
       | SUBST { result = node(:Substitute, val[0].value, token: val[0]) }

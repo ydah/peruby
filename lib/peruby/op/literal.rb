@@ -9,7 +9,12 @@ module Peruby
       end
 
       def run(env, context)
-        value = if @value.is_a?(Lexer::Heredoc)
+        value = if @value.is_a?(Lexer::Quote) && @value.operator == :backtick
+                  command = Interpolation.expand(@value, env)
+                  output = IO.popen(command, &:read)
+                  env.fetch(:scalar, '?').set($?.to_i) # rubocop:disable Style/SpecialGlobalVars
+                  output
+                elsif @value.is_a?(Lexer::Heredoc)
                   quote = Lexer::Quote.new(operator: :heredoc, parts: [@value.body], modifiers: '',
                                            interpolate: @value.interpolate)
                   Interpolation.expand(quote, env)
@@ -22,6 +27,7 @@ module Peruby
       end
 
       def to_callable
+        return super if @value.is_a?(Lexer::Quote) && @value.operator == :backtick
         return super if @value.is_a?(Lexer::Heredoc)
         return interpolated_callable if @value.is_a?(Lexer::Quote) && simple_interpolation?
         return super if @value.is_a?(Lexer::Quote)

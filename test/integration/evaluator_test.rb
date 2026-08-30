@@ -155,4 +155,9 @@ class EvaluatorTest < Minitest::Test
 
     assert_equal "value=2\nheredoc=2\n", execute(source)
   end
+
+  def test_backticks_capture_output_and_set_wait_status
+    assert_equal 'hi:0', execute('my $out=`printf hi`; print $out,":",$?;')
+    assert_equal '768', execute('`/bin/sh -c "exit 3"`; print $?;')
+  end
 end
