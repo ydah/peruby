@@ -25,7 +25,7 @@ def parse(source, file: '-e', known_subs: {}, unit: nil)
   @package = 'main'
   @unit = unit
   @known_subs = known_subs
-  @tokens = Lexer.new(source, file:, known_subs:).each
+  @tokens = Lexer.new(source, file:, known_subs:, implicit_semicolon: true).each
   do_parse
 end
 
@@ -76,8 +76,9 @@ end
 
 def on_error(_token_id, token, _stack)
   near = token ? token.value.inspect : 'EOF'
-  line = token&.line || 1
-  raise CompileError, "syntax error at #{token&.file || '-e'} line #{line}, near #{near}"
+  line = token.respond_to?(:line) ? token.line : 1
+  file = token.respond_to?(:file) ? token.file : '-e'
+  raise CompileError, "syntax error at #{file} line #{line}, near #{near}"
 end
 
 def node(name, *values, token:)

@@ -38,10 +38,11 @@ module Peruby
 
     attr_reader :state, :data
 
-    def initialize(source, file: '-e', known_subs: {})
+    def initialize(source, file: '-e', known_subs: {}, implicit_semicolon: false)
       @source = source
       @file = file
       @known_subs = known_subs
+      @implicit_semicolon_enabled = implicit_semicolon
       @index = 0
       @line = 1
       @column = 1
@@ -70,6 +71,7 @@ module Peruby
       line = @line
       column = @column
       type, value = scan_token
+      @last_token_type = type
       Token.new(type, value, @file, line, column)
     end
 
@@ -89,7 +91,13 @@ module Peruby
     end
 
     def eof
-      return nil if @state.brackets.empty?
+      if @state.brackets.empty?
+        return nil unless @implicit_semicolon_enabled
+        return nil if @implicit_semicolon || @last_token_type.nil? || %i[; }].include?(@last_token_type)
+
+        @implicit_semicolon = true
+        return Token.new(:';', ';', @file, @line, @column)
+      end
 
       frame = @state.brackets.last
       raise CompileError, "Unmatched #{frame.open} at #{@file} line #{frame.line}."

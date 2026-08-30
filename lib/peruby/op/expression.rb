@@ -155,7 +155,7 @@ module Peruby
 
       def overload(left, right, env)
         operator = OVERLOAD_OPERATORS[@operator]
-        return NO_OVERLOAD unless env && operator
+        return NO_OVERLOAD unless env && operator && env.runtime.overloads?
 
         found, value = env.runtime.overloaded(left, operator, right)
         found, value = env.runtime.overloaded(right, operator, left, swapped: true) unless found

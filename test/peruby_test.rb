@@ -52,6 +52,13 @@ class PerubyTest < Minitest::Test
     assert_equal "-e syntax OK\n", output.string
   end
 
+  def test_cli_accepts_final_expression_without_semicolon
+    output = StringIO.new
+
+    assert_equal 0, Peruby::CLI.run(['-e', 'print "ok"'], out: output)
+    assert_equal 'ok', output.string
+  end
+
   def test_cli_formats_compile_and_runtime_errors
     error = StringIO.new
 

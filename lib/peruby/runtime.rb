@@ -239,6 +239,8 @@ module Peruby
       @overloads[package] = pairs
     end
 
+    def overloads? = !@overloads.empty?
+
     def overloaded(reference, operator, other = nil, swapped: false)
       table = overload_table(reference)
       return [false, nil] unless table

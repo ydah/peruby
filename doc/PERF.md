@@ -15,7 +15,8 @@ same machine and scripts.
 
 Process startup puts a fixed floor under the command comparison. The P15-05
 acceptance measurement compiles once and times execution with
-`bundle exec rake bench:execution`:
+`bundle exec rake bench:execution`. Set `INTERPRETER=tree` to measure the
+fallback with the same harness:
 
 | benchmark | P14 tree (s) | compiled (s) | speedup |
 |---|---:|---:|---:|
@@ -26,8 +27,9 @@ acceptance measurement compiles once and times execution with
 | total | 3.1409 | 1.4375 | 2.18x |
 
 The loop target of at least 30%, the fib target of at least 20%, and the 2x
-combined execution target are met. Use `PERUBY_ARGS=--interpreter=tree` to
-benchmark the fallback tree walker.
+combined execution target are met. Use `INTERPRETER=tree` for
+`bench:execution`, or `PERUBY_ARGS=--interpreter=tree` for the process-level
+benchmark, to measure the fallback tree walker.
 
 ## Hotspots and changes
 
