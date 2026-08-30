@@ -15,7 +15,7 @@ class Peruby::Parser::Grammar
         USE NO REQUIRE QW
         BEGIN CHECK INIT END EVAL
         CONSTANT
-        ASSIGNOP POW REPEAT EQ NE LE GE CMP SEQ SNE SLT SGT SLE SGE SCMP
+        ASSIGNOP POW REPEAT LSHIFT RSHIFT EQ NE LE GE CMP SEQ SNE SLT SGT SLE SGE SCMP
         ANDAND OROR DORDOR AND OR XOR NOT MATCHOP NOTMATCHOP DOTDOT DOTDOTDOT
         INC DEC REFGEN ARROW
         LBRACE RBRACE
@@ -29,8 +29,11 @@ class Peruby::Parser::Grammar
     left MATCHOP NOTMATCHOP
     left '*' '/' '%' REPEAT
     left '+' '-' '.'
-    left '<' '>' LE GE SLT SGT SLE SGE
-    left EQ NE CMP SEQ SNE SCMP
+    left LSHIFT RSHIFT
+    nonassoc '<' '>' LE GE SLT SGT SLE SGE
+    nonassoc EQ NE CMP SEQ SNE SCMP
+    left '&'
+    left '|' '^'
     left ANDAND
     left OROR DORDOR
     nonassoc DOTDOT DOTDOTDOT
@@ -96,18 +99,18 @@ class Peruby::Parser::Grammar
           imports = [literal_value(val[2]), literal_option(val[4]), *val[5]]
           result = compile_time_use(node(:Use, val[1], imports, false, @package, token: val[0]))
         }
-      | BEGIN block { phase(:begin, val[1], val[0]); result = node(:Nop, token: val[0]) }
-      | CHECK block { phase(:check, val[1], val[0]); result = node(:Nop, token: val[0]) }
-      | INIT block { phase(:init, val[1], val[0]); result = node(:Nop, token: val[0]) }
-      | END block { phase(:end, val[1], val[0]); result = node(:Nop, token: val[0]) }
+      | BEGIN block { phase(:begin, val[1], val[0], @package); result = node(:Nop, token: val[0]) }
+      | CHECK block { phase(:check, val[1], val[0], @package); result = node(:Nop, token: val[0]) }
+      | INIT block { phase(:init, val[1], val[0], @package); result = node(:Nop, token: val[0]) }
+      | END block { phase(:end, val[1], val[0], @package); result = node(:Nop, token: val[0]) }
       | RETURN expr_opt ';' { result = node(:Return, val[1], token: val[0]) }
       | GOTO CODE_VAR ';' { result = node(:Goto, val[1].value, token: val[0]) }
       | loop_jump ';' { result = val[0] }
       | loop_jump IF expr ';' { result = node(:ModifierCondition, val[0], val[2], :if, token: token_of(val[0])) }
       | loop_jump UNLESS expr ';' { result = node(:ModifierCondition, val[0], val[2], :unless, token: token_of(val[0])) }
-      | PRINT filehandle_opt expr_opt ';' { result = node(:Print, val[1], val[2], token: val[0]) }
-      | PRINTF filehandle_opt expr_opt ';' { result = node(:Printf, val[1], val[2], token: val[0]) }
-      | SAY filehandle_opt expr_opt ';' { result = node(:Say, val[1], val[2], token: val[0]) }
+      | PRINT filehandle_opt expr_opt ';' { result = output_statement(:Print, val[1], val[2], val[0]) }
+      | PRINTF filehandle_opt expr_opt ';' { result = output_statement(:Printf, val[1], val[2], val[0]) }
+      | SAY filehandle_opt expr_opt ';' { result = output_statement(:Say, val[1], val[2], val[0]) }
       | SUB SUB_NAME prototype_opt block {
           @known_subs[val[1].value] = val[2]&.start_with?('&') ? :listop : val[2]
           result = node(:SubDef, qualify(val[1].value), val[2], val[3], token: val[0])
@@ -235,6 +238,8 @@ class Peruby::Parser::Grammar
       | binary '/' binary { result = binary(:divide, val) }
       | binary '%' binary { result = binary(:modulo, val) }
       | binary '.' binary { result = binary(:concat, val) }
+      | binary LSHIFT binary { result = binary(:left_shift, val) }
+      | binary RSHIFT binary { result = binary(:right_shift, val) }
       | binary POW binary { result = binary(:pow, val) }
       | binary REPEAT binary { result = binary(:repeat, val) }
       | binary EQ binary { result = binary(:num_eq, val) }
@@ -254,7 +259,14 @@ class Peruby::Parser::Grammar
       | binary ANDAND binary { result = binary(:and, val) }
       | binary OROR binary { result = binary(:or, val) }
       | binary DORDOR binary { result = binary(:defined_or, val) }
+      | binary '&' binary { result = binary(:bit_and, val) }
+      | binary '|' binary { result = binary(:bit_or, val) }
+      | binary '^' binary { result = binary(:bit_xor, val) }
+      | binary AND binary { result = binary(:and, val) }
+      | binary OR binary { result = binary(:or, val) }
+      | binary XOR binary { result = binary(:xor, val) }
       | binary DOTDOT binary { result = binary(:range, val) }
+      | binary DOTDOTDOT binary { result = binary(:range_exclusive, val) }
       | binary MATCHOP binary { result = node(:Bind, val[0], val[2], false, token: val[1]) }
       | binary NOTMATCHOP binary { result = node(:Bind, val[0], val[2], true, token: val[1]) }
 
@@ -266,6 +278,8 @@ class Peruby::Parser::Grammar
       | NOT unary { result = node(:Unary, :not, val[1], token: val[0]) }
       | '~' unary { result = node(:Unary, :bit_not, val[1], token: val[0]) }
       | REFGEN unary { result = node(:Unary, :reference, val[1], token: val[0]) }
+      | INC unary { result = node(:Prefix, :increment, val[1], token: val[0]) }
+      | DEC unary { result = node(:Prefix, :decrement, val[1], token: val[0]) }
       | NAMED_UNARY unary { result = node(:Call, val[0].value, list_items(val[1]), token: val[0]) }
       | FILETEST unary { result = node(:FileTest, val[0].value, val[1], token: val[0]) }
       | REQUIRE unary { result = node(:Require, val[1], token: val[0]) }
@@ -391,8 +405,8 @@ module Peruby
 end
 
 ---- inner
-def parse(source, file: '-e', known_subs: {}, unit: nil)
-  @package = 'main'
+def parse(source, file: '-e', known_subs: {}, unit: nil, package: 'main')
+  @package = package
   @unit = unit
   @known_subs = known_subs
   @tokens = Lexer.new(source, file:, known_subs:, implicit_semicolon: true).each
@@ -423,8 +437,8 @@ def compile_time_use(use_node)
   %w[strict warnings utf8 feature integer bytes vars].include?(use_node.module_name) ? use_node : node(:Nop, token: use_node)
 end
 
-def phase(kind, block, token)
-  @unit&.register_phase(kind, block, token)
+def phase(kind, block, token, package)
+  @unit&.register_phase(kind, block, token, package)
 end
 
 def qualify(name)
@@ -476,6 +490,14 @@ def postfix_dereference(expression, token, kind)
   raise CompileError, "syntax error at #{token.file} line #{token.line}, near #{token.value.inspect}" unless token.value == '*'
 
   node(:DereferenceExpr, kind, expression, token: token_of(expression))
+end
+
+def output_statement(kind, handle, arguments, token)
+  return node(kind, handle, arguments, token:) unless arguments.is_a?(Node::List) &&
+                                                      arguments.items.first.is_a?(Node::Group)
+
+  output = node(kind, handle, arguments.items.first, token:)
+  node(:List, [output, *arguments.items.drop(1)], token:)
 end
 
 def binary(operator, values)

@@ -73,6 +73,7 @@ module Peruby
     define :Printf, :handle, :arguments
     define :Say, :handle, :arguments
     define :Postfix, :operator, :expression
+    define :Prefix, :operator, :expression
     define :ModifierFor, :expression, :list
     define :Map, :body, :list, :grep
     define :Sort, :comparator, :list, :package

@@ -23,6 +23,15 @@ class PhaseEvalIntegrationTest < Minitest::Test
     assert_equal 'BCIRE2E1', stdout.string
   end
 
+  def test_phases_keep_their_compile_time_package
+    stdout = StringIO.new
+    runtime = Peruby::Runtime.new(stdout:)
+    Peruby::CompileUnit.new(runtime:).run('package Foo; BEGIN {$x=1;} INIT {$x++;} END {$x++; print $x,q{:},$main::x;}')
+    runtime.shutdown
+
+    assert_equal '3:', stdout.string
+  end
+
   def test_string_eval_keeps_lexicals_and_sets_error_variable
     stdout = StringIO.new
     runtime = Peruby::Runtime.new(stdout:)
@@ -31,6 +40,8 @@ class PhaseEvalIntegrationTest < Minitest::Test
     Peruby::CompileUnit.new(runtime:).run(source)
 
     assert_match(/\A5::syntax error at -e line 1/, stdout.string)
+    assert_equal '2:2:', execute(%q(package Foo; eval '$x=2; sub value {$x}'; package main;
+                                    print $Foo::x,":",Foo->value,":",$main::x;))
   end
 
   def test_block_eval_catches_runtime_errors

@@ -59,6 +59,7 @@ class ObjectIntegrationTest < Minitest::Test
     code_call = 'package X; sub go { print $_[1]; } package main; my $o=bless {},"X"; my $c=\\&X::go; $o->$c(4);'
     assert_equal '4', output(code_call)
     assert_equal 'X:3', output('package X; sub go { print $_[0],":",$_[1]; } package main; X::->go(3);')
+    assert_equal 'ok', output('package X; sub y {print "ok"} package main; X->y,"ignored";')
   end
 
   def test_autoload_sets_package_variable

@@ -26,7 +26,7 @@ module Peruby
         start = @index
         column = @column
         advance(sigil)
-        return scan_braced_dereference(sigil, start) if current == '{' && SIGILS.key?(@source[@index + 1])
+        return scan_braced_dereference(sigil, start) if braced_dereference?
         return scan_braced_variable(sigil, start) if current == '{'
         return finish_variable(sigil, start, advance('$') && '$') if sigil == '$' && current == '$' &&
                                                                      !@source[@index + 1].to_s.match?(/[\w$]/)
@@ -65,6 +65,13 @@ module Peruby
            '%' => :HASH_DEREF_OPEN, '&' => :CODE_DEREF_OPEN }.fetch(sigil), sigil]
       end
 
+      def braced_dereference?
+        return false unless current == '{'
+
+        next_character = @source[(@index + 1)..].lstrip[0]
+        SIGILS.key?(@source[@index + 1]) || (next_character && '{[('.include?(next_character))
+      end
+
       def scan_variable_name
         take_match(/\A(?:\^[A-Z_]+|\d+|[A-Za-z_]\w*(?:::\w+)*|[^\w\s])/)
       end
@@ -85,7 +92,7 @@ module Peruby
       def scan_word # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
         word = remaining.match(/\A[A-Za-z_]\w*(?:::\w+)*(?:::)?/)&.[](0)
         return unless word
-        return scan_quote_operator(word) if quote_operator?(word)
+        return scan_quote_operator(word) if quote_operator?(word) && !@sub_name_pending && !@after_arrow
 
         advance(word)
         sub_name = @sub_name_pending
@@ -173,12 +180,14 @@ module Peruby
 
       # rubocop:disable-next Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
       def word_type(word)
+        return word.upcase.to_sym if %w[print printf say].include?(word)
+        return :BAREWORD if @after_arrow
+
         callable = Keywords::NAMED_UNARY.include?(word) || Keywords::LISTOP.include?(word)
         return :FUNC if callable && remaining.lstrip.start_with?('(')
 
         keyword = Keywords.type(word, @state.expect)
         return keyword if keyword
-        return :BAREWORD if @after_arrow
 
         if @known_subs.key?(word)
           return :LISTOP if @known_subs[word] == :listop && !remaining.lstrip.start_with?('(')

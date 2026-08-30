@@ -29,8 +29,8 @@ module Peruby
       end
     end
 
-    def register_phase(kind, block, _token)
-      operation = Compiler.new.compile(block)
+    def register_phase(kind, block, _token, package)
+      operation = Op::PackageBlock.new(package, Compiler.new.compile(block))
       return operation.run(@runtime.env, :void) if kind == :begin
 
       @runtime.register_phase(kind, operation)

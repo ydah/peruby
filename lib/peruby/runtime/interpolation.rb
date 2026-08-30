@@ -164,7 +164,7 @@ module Peruby
     end
 
     def evaluate(source, env, context)
-      tree = Parser.parse("#{source};", file: env.runtime.current_file)
+      tree = Parser.parse("#{source};", file: env.runtime.current_file, package: env.package)
       Compiler.new.compile(tree).run(env, context)
     end
 

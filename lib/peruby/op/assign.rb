@@ -17,12 +17,16 @@ module Peruby
         target = @left.lvalue(env, :list)
         return assign_list(target, env, context) if target.is_a?(Array)
 
+        return logical_assignment(target, env, context) if logical_assignment?
+
         value = @operator == :'=' ? @right.run(env, :scalar) : assigned_value(target.get, @right.run(env, :scalar))
         target.set(value)
         context == :list ? [target] : value
       end
 
       def to_callable
+        return super if logical_assignment?
+
         right = @right.to_callable
         scalar_right = @right.scalar_callable if @right.respond_to?(:scalar_callable)
         left = @left.respond_to?(:lvalue_callable) ? @left.lvalue_callable : ->(env) { @left.lvalue(env, :list) }
@@ -45,6 +49,8 @@ module Peruby
       end
 
       def to_void_callable
+        return ->(env) { run(env, :void) } if logical_assignment?
+
         right = @right.to_callable
         scalar_right = @right.scalar_callable if @right.respond_to?(:scalar_callable)
         left = @left.respond_to?(:lvalue_callable) ? @left.lvalue_callable : ->(env) { @left.lvalue(env, :list) }
@@ -90,7 +96,7 @@ module Peruby
         context == :list ? targets : values.length
       end
 
-      def assigned_value(left, right)
+      def assigned_value(left, right) # rubocop:disable Metrics/AbcSize
         case @operator.to_s
         when '+=' then Conv.norm_int(Conv.to_num(left) + Conv.to_num(right))
         when '-=' then Conv.norm_int(Conv.to_num(left) - Conv.to_num(right))
@@ -99,7 +105,23 @@ module Peruby
         when '%=' then Conv.to_num(left) % Conv.to_num(right)
         when '.=' then Conv.to_str(left) + Conv.to_str(right)
         when 'x=' then Conv.to_str(left) * Conv.to_num(right).to_i
+        when '**=' then Conv.norm_int(Conv.to_num(left)**Conv.to_num(right))
+        when '<<=' then Conv.to_num(left).to_i << Conv.to_num(right).to_i
+        when '>>=' then Conv.to_num(left).to_i >> Conv.to_num(right).to_i
+        when '&=' then Conv.to_num(left).to_i & Conv.to_num(right).to_i
+        when '|=' then Conv.to_num(left).to_i | Conv.to_num(right).to_i
+        when '^=' then Conv.to_num(left).to_i ^ Conv.to_num(right).to_i
         end
+      end
+
+      def logical_assignment?(operator = @operator) = %i[&&= ||= //=].include?(operator)
+
+      def logical_assignment(target, env, context)
+        current = target.get
+        assign = (@operator == :'&&=' && Conv.truthy?(current)) || (@operator == :'||=' && !Conv.truthy?(current)) ||
+                 (@operator == :'//=' && current.nil?)
+        target.set(@right.run(env, :scalar)) if assign
+        context == :list ? [target] : target.get
       end
     end
   end

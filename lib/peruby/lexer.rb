@@ -15,7 +15,8 @@ module Peruby
   class Lexer
     OPERATORS = {
       '**=' => :ASSIGNOP, '//=' => :ASSIGNOP, '&&=' => :ASSIGNOP, '||=' => :ASSIGNOP,
-      '<<=' => :ASSIGNOP, '>>=' => :ASSIGNOP, '...' => :DOTDOTDOT, '**' => :POW,
+      '<<=' => :ASSIGNOP, '>>=' => :ASSIGNOP, '&=' => :ASSIGNOP, '|=' => :ASSIGNOP, '^=' => :ASSIGNOP,
+      '...' => :DOTDOTDOT, '**' => :POW,
       '//' => :DORDOR, '&&' => :ANDAND, '||' => :OROR, '=~' => :MATCHOP,
       '!~' => :NOTMATCHOP, '==' => :EQ, '!=' => :NE, '<=' => :LE, '>=' => :GE,
       '<=>' => :CMP, '->' => :ARROW, '=>' => :FATCOMMA, '..' => :DOTDOT,
@@ -67,6 +68,7 @@ module Peruby
     def next_token
       skip_ignored
       return eof if end?
+      return implicit_block_semicolon if implicit_block_semicolon?
 
       line = @line
       column = @column
@@ -76,6 +78,20 @@ module Peruby
     end
 
     private
+
+    def implicit_block_semicolon?
+      @implicit_semicolon_enabled && current == '}' && @state.brackets.last&.kind == :block &&
+        @implicit_block_index != @index &&
+        !%i[; {].include?(@last_token_type)
+    end
+
+    def implicit_block_semicolon
+      @implicit_block_index = @index
+      @last_token_type = :';'
+      @indirect_print = false
+      @state.statement!
+      Token.new(:';', ';', @file, @line, @column)
+    end
 
     def scan_token
       scanners.each do |scanner|

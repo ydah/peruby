@@ -82,6 +82,7 @@ class PerubyTest < Minitest::Test
 
     assert_equal 7, Peruby::CLI.run(['-e', 'END { print "done"; } exit 7;'], out: output)
     assert_equal 'done', output.string
+    assert_equal 3, Peruby::CLI.run(['-e', 'END {$?=3;} exit 7;'])
   end
 
   def test_cli_adds_module_search_path

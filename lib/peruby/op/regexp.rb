@@ -214,10 +214,11 @@ module Peruby
       end
 
       def evaluate(source, env)
-        value = Compiler.new.compile(Parser.parse("#{source};")).run(env, :scalar)
+        value = Compiler.new.compile(Parser.parse("#{source};", package: env.package)).run(env, :scalar)
         return Conv.to_str(value) unless @quote.modifiers.scan('e').length > 1
 
-        Conv.to_str(Compiler.new.compile(Parser.parse("#{Conv.to_str(value)};")).run(env, :scalar))
+        tree = Parser.parse("#{Conv.to_str(value)};", package: env.package)
+        Conv.to_str(Compiler.new.compile(tree).run(env, :scalar))
       end
     end
 

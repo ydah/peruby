@@ -14,18 +14,17 @@ Run `bundle exec rake compat:perl` to reproduce this table.
 
 | file | passed | cases | rate |
 |---|---:|---:|---:|
-| arith.pl | 3 | 4 | 75.0% |
-| cond.pl | 0 | 4 | 0.0% |
-| context.pl | 0 | 4 | 0.0% |
-| local.pl | 0 | 4 | 0.0% |
+| arith.pl | 4 | 4 | 100.0% |
+| cond.pl | 4 | 4 | 100.0% |
+| context.pl | 4 | 4 | 100.0% |
+| local.pl | 4 | 4 | 100.0% |
 | ref.pl | 4 | 4 | 100.0% |
 | sort.pl | 4 | 4 | 100.0% |
 | substr.pl | 4 | 4 | 100.0% |
 
 These are small, independently written adaptations of the corresponding Perl
 core test themes; the Perl source distribution itself is not vendored.
-Zero-result files currently fail during parsing before producing their first
-case; these measurements intentionally record that limitation.
+All migrated operator cases currently match the system Perl.
 
 ## CPAN suites
 

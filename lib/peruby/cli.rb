@@ -31,7 +31,8 @@ module Peruby
       @err.puts "Execution of #{@file} aborted due to compilation errors." if @file
       1
     rescue PerlExit => e
-      e.status
+      status = @runtime && @runtime.stash.glob('?').scalar.get
+      status.nil? ? e.status : Conv.to_num(status).to_i
     rescue PerlError => e
       @err.print(e.formatted? ? e.message : @runtime.error_message(e.message, file: @file))
       1

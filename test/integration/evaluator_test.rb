@@ -2,7 +2,7 @@
 
 require 'test_helper'
 
-class EvaluatorTest < Minitest::Test
+class EvaluatorTest < Minitest::Test # rubocop:disable Metrics/ClassLength
   def execute(source)
     output = StringIO.new
     runtime = Peruby::Runtime.new(stdout: output)
@@ -18,6 +18,22 @@ class EvaluatorTest < Minitest::Test
     source = 'my $x = 2 + 3 * 4; if ($x == 14) { print $x, "\\n"; }'
 
     assert_equal "14\n", execute(source)
+  end
+
+  def test_remaining_perl_operators_and_compound_assignments
+    source = <<~PERL
+      my $x=1; ++$x; $x<<=2; $x|=1; $x^=3;
+      my $a=1; $a||=die "bad"; my $b=0; $b&&=die "bad"; my $c; $c//=4;
+      print "$x:$a:$b:$c:",6&3,":",1<<3,":",(1 xor 0),":",join(q{:},(1...3));
+    PERL
+
+    assert_equal '10:1:0:4:2:8:1:1:2:3', execute(source)
+  end
+
+  def test_optional_block_semicolons_and_print_parenthesis_precedence
+    assert_equal "if\nunless\n", execute('if(1){print "if\\n"} unless(0){print "unless\\n"}')
+    assert_equal '1', execute('print (9 <=> 3), "ignored";')
+    assert_equal '2', execute('print scalar(keys %{ {a=>1,b=>2} });')
   end
 
   def test_while_and_compound_assignment

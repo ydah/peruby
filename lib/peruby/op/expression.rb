@@ -69,6 +69,21 @@ module Peruby
       end
     end
 
+    # Pre-increment/decrement returning the updated value.
+    class Prefix < Base
+      def initialize(operator, expression)
+        @operator = operator
+        @expression = expression
+      end
+
+      def run(env, context)
+        cell = @expression.lvalue(env, :scalar)
+        value = @operator == :increment ? Conv.increment(cell.get) : Conv.to_num(cell.get) - 1
+        cell.set(value)
+        context == :list ? [cell] : value
+      end
+    end
+
     # Arithmetic, comparison, and short-circuit binary expression.
     class Binary < Base
       OVERLOAD_OPERATORS = {
@@ -85,7 +100,12 @@ module Peruby
         modulo: ->(left, right) { Conv.to_num(left) % Conv.to_num(right) },
         pow: ->(left, right) { Conv.norm_int(Conv.to_num(left)**Conv.to_num(right)) },
         concat: ->(left, right) { Conv.to_str(left) + Conv.to_str(right) },
-        repeat: ->(left, right) { Conv.to_str(left) * Conv.to_num(right).to_i }
+        repeat: ->(left, right) { Conv.to_str(left) * Conv.to_num(right).to_i },
+        left_shift: ->(left, right) { Conv.to_num(left).to_i << Conv.to_num(right).to_i },
+        right_shift: ->(left, right) { Conv.to_num(left).to_i >> Conv.to_num(right).to_i },
+        bit_and: ->(left, right) { Conv.to_num(left).to_i & Conv.to_num(right).to_i },
+        bit_or: ->(left, right) { Conv.to_num(left).to_i | Conv.to_num(right).to_i },
+        bit_xor: ->(left, right) { Conv.to_num(left).to_i ^ Conv.to_num(right).to_i }
       }.freeze
 
       def initialize(operator, left, right)
@@ -97,6 +117,8 @@ module Peruby
       def run(env, context)
         result = if %i[and or defined_or].include?(@operator)
                    short_circuit(env)
+                 elsif @operator == :xor
+                   Conv.truthy?(@left.run(env, :scalar)) ^ Conv.truthy?(@right.run(env, :scalar)) ? 1 : ''
                  else
                    calculate(@left.run(env, :scalar), @right.run(env, :scalar), env)
                  end
@@ -192,7 +214,8 @@ module Peruby
           return operation.call(left, right)
         end
         return compare(left, right, env) if @operator.to_s.start_with?('num_', 'str_')
-        return range(left, right) if @operator == :range
+        return Conv.truthy?(left) ^ Conv.truthy?(right) ? 1 : '' if @operator == :xor
+        return range(left, right) if %i[range range_exclusive].include?(@operator)
 
         raise PerlError, "Unsupported binary operator #{@operator}"
       end

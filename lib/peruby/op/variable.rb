@@ -242,10 +242,19 @@ module Peruby
       private
 
       def target(env)
-        cell = @expression.lvalue(env, :scalar)
         expected = { scalar: Scalar, array: PerlArray, hash: PerlHash, code: Code }.fetch(@kind)
-        cell.set(Ref.new(expected.new)) if cell.get.nil? && %i[array hash].include?(@kind)
-        value = cell.get
+        cell = begin
+          @expression.lvalue(env, :scalar)
+        rescue PerlError
+          nil
+        end
+        cell.set(Ref.new(expected.new)) if cell && cell.get.nil? && %i[array hash].include?(@kind)
+        value = cell ? cell.get : @expression.run(env, :scalar)
+
+        resolve_target(env, value, expected)
+      end
+
+      def resolve_target(env, value, expected)
         target = value.target if value.is_a?(Ref)
         if value.is_a?(String)
           raise PerlError, "Can't use string (#{value}) as a reference while strict refs in use" if env.strict_refs?

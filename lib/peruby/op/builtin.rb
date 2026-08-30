@@ -186,7 +186,10 @@ module Peruby
         when 'fork' then fork_process(env)
         when 'wait', 'waitpid' then wait_process(env, args)
         when 'kill' then Process.kill(args.shift, *args.map { |value| Conv.to_num(value).to_i })
-        when 'exit' then raise PerlExit, Conv.to_num(args[0] || 0).to_i
+        when 'exit'
+          status = Conv.to_num(args[0] || 0).to_i
+          env.fetch(:scalar, '?').set(status)
+          raise PerlExit, status
         when 'getppid' then Process.ppid
         when 'GetOptions' then get_options(env)
         when 'O_RDONLY', 'O_WRONLY', 'O_RDWR', 'O_CREAT', 'O_TRUNC' then file_constant(@name)

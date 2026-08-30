@@ -69,6 +69,7 @@ module Peruby
     def compile_readline(node) = Op::Readline.new(node.handle)
     def compile_file_test(node) = Op::FileTest.new(node.operator, compile(node.expression))
     def compile_postfix(node) = Op::Postfix.new(node.operator, compile(node.expression))
+    def compile_prefix(node) = Op::Prefix.new(node.operator, compile(node.expression))
     def compile_modifier_for(node) = Op::ModifierFor.new(compile(node.expression), compile(node.list))
     def compile_loop_jump(node) = Op::LoopJump.new(node.kind, node.label)
     def compile_package(node) = Op::PackageSwitch.new(node.name)

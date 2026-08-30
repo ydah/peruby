@@ -218,7 +218,7 @@ module Peruby
         env.fetch(:scalar, '@').set('')
         operation = if @string
                       source = Conv.to_str(@body.run(env, :scalar))
-                      Compiler.new.compile(Parser.parse(source, file: @file))
+                      Compiler.new.compile(Parser.parse(source, file: @file, package: env.package))
                     else
                       @body
                     end
