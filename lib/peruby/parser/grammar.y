@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class Peruby::Parser::Grammar
-  token NUMBER VERSION STRING ISTRING BAREWORD PACKAGE_NAME FUNC
+  token NUMBER VERSION STRING ISTRING HEREDOC BAREWORD PACKAGE_NAME FUNC
         SCALAR_VAR ARRAY_VAR HASH_VAR CODE_VAR GLOB_VAR SPECIAL_VAR ARRAY_LAST SCALAR_DEREF
         HASHREF_LBRACE SUBSCRIPT_LBRACE FILEHANDLE
         PRINT MY OUR LOCAL STATE RETURN IF ELSIF ELSE UNLESS WHILE UNTIL SUB SUB_NAME FOR FOREACH
@@ -142,6 +142,7 @@ class Peruby::Parser::Grammar
       | VERSION { result = node(:Literal, val[0].value, token: val[0]) }
       | STRING { result = node(:Literal, literal_value(val[0]), token: val[0]) }
       | ISTRING { result = node(:Literal, val[0].value, token: val[0]) }
+      | HEREDOC { result = node(:Literal, val[0].value, token: val[0]) }
       | BAREWORD { result = node(:Literal, val[0].value, token: val[0]) }
       | PACKAGE_NAME { result = node(:Literal, val[0].value, token: val[0]) }
       | variable

@@ -3,20 +3,24 @@
 module Peruby
   # Expands the escape and variable forms needed by interpolating strings.
   module Interpolation
+    ESCAPED_DOLLAR = "\u0000DOLLAR\u0000"
+    ESCAPED_ARRAY = "\u0000ARRAY\u0000"
     ESCAPES = { 'n' => "\n", 't' => "\t", 'r' => "\r", 'f' => "\f", 'b' => "\b",
                 'a' => "\a", 'e' => "\e", '\\' => '\\', '"' => '"', '$' => '$', '@' => '@' }.freeze
 
     module_function
 
     def expand(quote, env)
-      text = escapes(quote.parts.first)
+      raw = quote.parts.first.gsub('\\$', ESCAPED_DOLLAR).gsub('\\@', ESCAPED_ARRAY)
+      text = escapes(raw)
       return text unless quote.interpolate
 
-      text.gsub(/([$@])(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/) do
+      text = text.gsub(/([$@])(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/) do
         sigil = Regexp.last_match(1) == '$' ? :scalar : :array
         name = Regexp.last_match(2) || Regexp.last_match(3)
         interpolate(env.fetch(sigil, name), sigil, env)
       end
+      cases(text).gsub(ESCAPED_DOLLAR, '$').gsub(ESCAPED_ARRAY, '@')
     end
 
     def escapes(text)
@@ -32,6 +36,8 @@ module Peruby
       return (match[4].ord & 31).chr if match[4]
       return match[5].to_i(16).chr(Encoding::UTF_8) if match[5]
 
+      return "\\#{match[6]}" if %w[U L Q u l E].include?(match[6])
+
       ESCAPES.fetch(match[6], match[6])
     end
 
@@ -39,6 +45,13 @@ module Peruby
       return Conv.to_str(value.get) if sigil == :scalar
 
       value.cells.map { |cell| Conv.to_str(cell.get) }.join(Conv.to_str(env.fetch(:scalar, '"').get))
+    end
+
+    def cases(text)
+      replacements = { 'U' => lambda(&:upcase), 'L' => lambda(&:downcase),
+                       'Q' => ->(value) { Regexp.escape(value) }, 'u' => ->(value) { value.sub(/./, &:upcase) },
+                       'l' => ->(value) { value.sub(/./, &:downcase) } }
+      text.gsub(/\\([ULQul])(.*?)\\E/m) { replacements.fetch(Regexp.last_match(1)).call(Regexp.last_match(2)) }
     end
   end
 end

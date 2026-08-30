@@ -76,4 +76,10 @@ class EvaluatorTest < Minitest::Test
 
     assert_equal '1,2,11', execute(source)
   end
+
+  def test_interpolation_and_heredoc
+    source = "my $x = 2; print \"value=$x\\n\"; print <<EOT;\nheredoc=$x\nEOT\n"
+
+    assert_equal "value=2\nheredoc=2\n", execute(source)
+  end
 end
