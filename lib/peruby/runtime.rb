@@ -24,6 +24,7 @@ module Peruby
       @test_builder = TestBuilder.new(stdout)
       @current_file = '-e'
       @phases = Hash.new { |phases, name| phases[name] = [] }
+      @overloads = {}
       @warnings = Set.new
       @warning_switch = @stash.glob('^W').scalar
       @stash.glob('$').scalar.set(Process.pid)
@@ -224,6 +225,33 @@ module Peruby
       Signal.trap(name) { call(handler, [Scalar.new(name)], :void) }
     rescue ArgumentError => e
       raise PerlError, e.message
+    end
+
+    def register_overload(package, pairs, disable: false)
+      return @overloads.delete(package) if disable
+
+      @overloads[package] = pairs
+    end
+
+    def overloaded(reference, operator, other = nil, swapped: false)
+      table = overload_table(reference)
+      return [false, nil] unless table
+
+      method = table[operator] || table['nomethod']
+      return [false, nil] unless method
+
+      entry = @mro.resolve(reference.blessed, Conv.to_str(method), autoload: false)
+      return [false, nil] unless entry
+
+      arguments = [Scalar.new(reference), Scalar.new(other), Scalar.new(swapped ? 1 : '')]
+      arguments << Scalar.new(operator) if table[operator].nil?
+      [true, call(entry.last, arguments, :scalar)]
+    end
+
+    def overload_table(reference)
+      return unless reference.is_a?(Ref) && reference.blessed
+
+      @mro.lineage(reference.blessed).filter_map { |package| @overloads[package] }.first
     end
 
     def open_next_argv

@@ -211,6 +211,7 @@ module Peruby
 
         package = @arguments[1] ? Conv.to_str(@arguments[1].run(env, :scalar)) : env.package
         reference.blessed = package
+        reference.runtime = env.runtime
         env.runtime.register_object(reference)
         context == :list ? [Scalar.new(reference)] : reference
       end

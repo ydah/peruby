@@ -34,4 +34,55 @@ class CoreModulesIntegrationTest < Minitest::Test
     assert_equal '900150983cd24fb0d6963f7d28e17f72', output('use Digest::MD5 qw(md5_hex); print md5_hex("abc");')
     assert_equal '2', output('use Storable qw(dclone); my $x=dclone([1,2]); print $x->[1];')
   end
+
+  def test_extended_list_util
+    source = <<~PERL
+      use List::Util qw(first reduce any all none sum sum0 uniq pairs);
+      my @a=(1,2,2,3);
+      print first { $_>1 } @a,":",reduce { $a+$b } @a,":",any { $_==3 } @a,":",
+            all { $_>0 } @a,":",none { $_<0 } @a,":",defined(sum()),":",sum0(),":",uniq(@a),":";
+      my @pairs=pairs(@a); print $pairs[0][1];
+    PERL
+
+    assert_equal '2:8:1:1:1::0:123:2', output(source)
+  end
+
+  def test_encode_hires_filetemp_and_constants
+    source = <<~PERL
+      use Encode qw(encode decode); use Time::HiRes qw(gettimeofday); use File::Temp qw(tempfile);
+      use Fcntl qw(O_RDONLY SEEK_SET); use Errno qw(ENOENT); use POSIX qw(INT_MAX);
+      my @clock=gettimeofday(); my ($fh,$name)=tempfile("peruby");
+      print decode("UTF-8",encode("UTF-8","é")),":",scalar(@clock),":",-e $name,":",
+            O_RDONLY,":",SEEK_SET,":",ENOENT,":",INT_MAX>0; close($fh); unlink($name);
+    PERL
+
+    assert_equal 'é:2:1:0:0:2:1', output(source)
+  end
+
+  def test_getopt_long_and_parent
+    source = <<~'PERL'
+      use Getopt::Long qw(GetOptions); @ARGV=("--name=bob","--flag","rest"); my ($name,$flag);
+      GetOptions("name=s"=>\$name,"flag"=>\$flag); print "$name:$flag:@ARGV:";
+      package Base; sub value { 7 } package Child; use parent qw(-norequire Base);
+      package main; my $child=bless {},"Child"; print $child->value;
+    PERL
+
+    assert_equal 'bob:1:rest:7', output(source)
+  end
+
+  def test_overload_conversions_operators_and_comparison
+    source = <<~PERL
+      package Number;
+      use overload '""'=>'as_string', '0+'=>'as_num', 'bool'=>'as_bool', '+'=>'add',
+                   '=='=>'equal', 'neg'=>'negative', 'abs'=>'absolute', fallback=>1;
+      sub new { bless {v=>$_[1]},$_[0] } sub as_string { "N".$_[0]{v} } sub as_num { $_[0]{v} }
+      sub as_bool { $_[0]{v} != 0 } sub add { $_[0]{v}+$_[1] } sub equal { $_[0]{v}==$_[1] }
+      sub negative { -$_[0]{v} } sub absolute { abs($_[0]{v}) }
+      package main; my $number=Number->new(3);
+      print $number,":",0+$number,":",$number+4,":",$number==3,":",-$number,":",abs($number),":",
+            $number ? 1:0;
+    PERL
+
+    assert_equal 'N3:3:7:1:-3:3:1', output(source)
+  end
 end

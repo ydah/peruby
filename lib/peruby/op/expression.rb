@@ -13,6 +13,10 @@ module Peruby
         return reference(env, context) if @operator == :reference
 
         value = @expression.run(env, :scalar)
+        if @operator == :negate && value.is_a?(Ref)
+          found, overloaded = env.runtime.overloaded(value, 'neg')
+          return context == :list ? [Scalar.new(overloaded)] : overloaded if found
+        end
         operations = { negate: -> { -Conv.to_num(value) }, positive: -> { Conv.to_num(value) },
                        not: -> { Conv.truthy?(value) ? '' : 1 }, bit_not: -> { ~Conv.to_num(value).to_i } }
         result = operations.fetch(@operator).call
@@ -67,6 +71,12 @@ module Peruby
 
     # Arithmetic, comparison, and short-circuit binary expression.
     class Binary < Base
+      OVERLOAD_OPERATORS = {
+        :+ => '+', :- => '-', :* => '*', divide: '/', modulo: '%', concat: '.',
+        num_eq: '==', num_ne: '==', num_lt: '<=>', num_gt: '<=>', num_le: '<=>', num_ge: '<=>', num_cmp: '<=>',
+        str_eq: 'eq', str_ne: 'eq', str_lt: 'cmp', str_gt: 'cmp', str_le: 'cmp', str_ge: 'cmp', str_cmp: 'cmp'
+      }.freeze
+      NO_OVERLOAD = Object.new.freeze
       OPERATIONS = {
         :+ => ->(left, right) { Conv.norm_int(Conv.to_num(left) + Conv.to_num(right)) },
         :- => ->(left, right) { Conv.norm_int(Conv.to_num(left) - Conv.to_num(right)) },
@@ -125,6 +135,9 @@ module Peruby
       end
 
       def calculate(left, right, env = nil)
+        overloaded = overload(left, right, env)
+        return overloaded unless overloaded.equal?(NO_OVERLOAD)
+
         if OPERATIONS.key?(@operator)
           operation = OPERATIONS.fetch(@operator)
           warnable = !left.is_a?(Numeric) || !right.is_a?(Numeric)
@@ -138,6 +151,27 @@ module Peruby
         return range(left, right) if @operator == :range
 
         raise PerlError, "Unsupported binary operator #{@operator}"
+      end
+
+      def overload(left, right, env)
+        operator = OVERLOAD_OPERATORS[@operator]
+        return NO_OVERLOAD unless env && operator
+
+        found, value = env.runtime.overloaded(left, operator, right)
+        found, value = env.runtime.overloaded(right, operator, left, swapped: true) unless found
+        return NO_OVERLOAD unless found
+
+        return Conv.truthy?(value) ? '' : 1 if %i[num_ne str_ne].include?(@operator)
+
+        if @operator.to_s.match?(/_(?:lt|gt|le|ge)\z/)
+          relation = @operator.to_s.split('_').last
+          comparison = Conv.to_num(value)
+          matches = { 'lt' => comparison.negative?, 'gt' => comparison.positive?,
+                      'le' => comparison <= 0, 'ge' => comparison >= 0 }
+          return matches.fetch(relation) ? 1 : ''
+        end
+
+        value
       end
 
       def compare(left, right, env)

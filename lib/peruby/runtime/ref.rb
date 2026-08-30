@@ -5,7 +5,7 @@ require 'weakref'
 module Peruby
   # Perl reference with an optional blessed package.
   class Ref
-    attr_accessor :blessed
+    attr_accessor :blessed, :runtime
 
     def initialize(target, blessed = nil)
       @target = target

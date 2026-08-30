@@ -11,6 +11,10 @@ module Peruby
     module_function
 
     def truthy?(value)
+      if value.is_a?(Ref) && value.runtime
+        found, overloaded = value.runtime.overloaded(value, 'bool')
+        return truthy?(overloaded) if found
+      end
       case value
       when nil then false
       when String then !value.empty? && value != '0'
@@ -24,7 +28,9 @@ module Peruby
       case value
       when Integer, Float then value
       when Dualvar then value.num
-      when Ref then value.target.object_id
+      when Ref
+        found, overloaded = value.runtime&.overloaded(value, '0+')
+        found ? to_num(overloaded) : value.target.object_id
       when String then parse_num(value)
       else 0
       end
@@ -35,7 +41,9 @@ module Peruby
       when nil then ''
       when Float then format_float(value)
       when Dualvar then value.str
-      when Ref then ref_to_str(value)
+      when Ref
+        found, overloaded = value.runtime&.overloaded(value, '""')
+        found ? to_str(overloaded) : ref_to_str(value)
       when Glob then "*#{value.full_name}"
       else value.to_s
       end

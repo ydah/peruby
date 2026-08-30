@@ -36,6 +36,8 @@ module Peruby
       package == parent || linearized(package).include?(parent)
     end
 
+    def lineage(package) = linearized(package)
+
     private
 
     def linearized(package)

@@ -178,10 +178,11 @@ module Peruby
         :BAREWORD
       end
 
-      # rubocop:disable-next Metrics/AbcSize, Metrics/PerceivedComplexity
+      # rubocop:disable-next Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
       def transition_word(type)
         @indirect_print = false if type == :FILEHANDLE
         @indirect_print = false if type == :FUNC
+        @indirect_print = false if type == :LISTOP
         if type == :SUB
           @sub_name_pending = true
           return @state.block!

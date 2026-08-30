@@ -61,20 +61,20 @@ class Peruby::Parser::Grammar
       | USE package_name use_args ';' {
           register_module_imports(val[1], val[2])
           register_mro(val[1], val[2])
-          result = compile_time_use(node(:Use, val[1], val[2], false, token: val[0]))
+          result = compile_time_use(node(:Use, val[1], val[2], false, @package, token: val[0]))
         }
       | NO package_name use_args ';' {
-          result = compile_time_use(node(:Use, val[1], val[2], true, token: val[0]))
+          result = compile_time_use(node(:Use, val[1], val[2], true, @package, token: val[0]))
         }
       | USE package_name VERSION use_args ';' {
           imports = ['__VERSION__', val[2].value, *val[3]]
           register_module_imports(val[1], val[3])
-          result = compile_time_use(node(:Use, val[1], imports, false, token: val[0]))
+          result = compile_time_use(node(:Use, val[1], imports, false, @package, token: val[0]))
         }
       | USE package_name NUMBER use_args ';' {
           imports = ['__VERSION__', val[2].value, *val[3]]
           register_module_imports(val[1], val[3])
-          result = compile_time_use(node(:Use, val[1], imports, false, token: val[0]))
+          result = compile_time_use(node(:Use, val[1], imports, false, @package, token: val[0]))
         }
       | USE VERSION ';' { result = node(:Nop, token: val[0]) }
       | USE NUMBER ';' { result = node(:Nop, token: val[0]) }
@@ -84,10 +84,10 @@ class Peruby::Parser::Grammar
           @unit&.run_at_compile_time(result)
           result = node(:Nop, token: val[0]) if @unit
         }
-      | USE package_name STRING FATCOMMA assignment ';' {
+      | USE package_name STRING FATCOMMA assignment overload_tail ';' {
           register_module_imports(val[1], [])
-          option = val[4].is_a?(Node::Literal) ? val[4].value : nil
-          result = node(:Use, val[1], [val[2].value, option], false, token: val[0])
+          imports = [literal_value(val[2]), literal_option(val[4]), *val[5]]
+          result = compile_time_use(node(:Use, val[1], imports, false, @package, token: val[0]))
         }
       | BEGIN block { phase(:begin, val[1], val[0]); result = node(:Nop, token: val[0]) }
       | CHECK block { phase(:check, val[1], val[0]); result = node(:Nop, token: val[0]) }
@@ -290,6 +290,12 @@ class Peruby::Parser::Grammar
       | '(' ')' { result = ['__NO_IMPORT__'] }
       | QW { result = val[0].value.parts.first.split }
       | STRING { result = [literal_value(val[0])] }
+
+    overload_tail
+      : /* empty */ { result = [] }
+      | ',' assignment FATCOMMA assignment overload_tail {
+          result = [literal_option(val[1]), literal_option(val[3]), *val[4]]
+        }
   end
 
 ---- header
@@ -313,7 +319,8 @@ end
 
 def register_module_imports(module_name, imports)
   defaults = { 'Test::More' => %w[plan ok is isnt like is_deeply pass fail subtest done_testing diag],
-               'Test::Simple' => %w[plan ok], 'List::Util' => %w[sum min max minstr maxstr],
+               'Test::Simple' => %w[plan ok],
+               'List::Util' => %w[first sum sum0 min max minstr maxstr reduce any all none shuffle uniq pairs],
                'Scalar::Util' => %w[blessed reftype refaddr weaken dualvar looks_like_number] }
   names = imports.reject { |name| name.to_s.start_with?('__') }
   names = defaults.fetch(module_name, []) if names.empty? && !imports.include?('__NO_IMPORT__')
@@ -406,6 +413,10 @@ end
 
 def literal_value(token)
   token.value.is_a?(Lexer::Quote) ? token.value.parts.first : token.value
+end
+
+def literal_option(value)
+  value.respond_to?(:value) ? value.value : nil
 end
 
 def token_of(value)

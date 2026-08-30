@@ -16,11 +16,18 @@ module Peruby
         abs int sqrt sin
         cos atan2 exp log hex oct rand srand time localtime gmtime sleep times pack unpack mkdir rmdir unlink rename
         link
-        symlink readlink truncate system exec fork wait waitpid kill exit getppid warn die sum min max minstr maxstr
+        symlink readlink truncate system exec fork wait waitpid kill exit getppid warn die first sum sum0 min max
+        minstr maxstr reduce any all none shuffle uniq pairs encode decode gettimeofday tempfile tempdir GetOptions
+        INT_MAX O_RDONLY O_WRONLY O_RDWR O_CREAT O_TRUNC SEEK_SET SEEK_CUR SEEK_END EACCES ENOENT
         plan ok is isnt like is_deeply pass fail subtest done_testing diag
         blessed reftype refaddr weaken dualvar looks_like_number floor ceil fmod strftime Dumper
         basename dirname catfile catdir rel2abs getcwd abs_path mkpath rmtree encode_json decode_json
         md5_hex sha1_hex sha256_hex dclone carp croak confess cluck
+      ].freeze
+      MODULE_NAMES = %w[
+        first sum sum0 min max minstr maxstr reduce any all none shuffle uniq pairs encode decode gettimeofday
+        tempfile tempdir GetOptions INT_MAX O_RDONLY O_WRONLY O_RDWR O_CREAT O_TRUNC SEEK_SET SEEK_CUR SEEK_END
+        EACCES ENOENT
       ].freeze
 
       def self.supports?(name) = NAMES.include?(name)
@@ -33,6 +40,9 @@ module Peruby
       end
 
       def run(env, context)
+        code = env.runtime.stash.fetch(@name)&.code if MODULE_NAMES.include?(@name)
+        return env.runtime.call(code, @arguments.flat_map { |argument| argument.argument_cells(env) }, context) if code
+
         result = dispatch(env, context)
         return result if result.is_a?(Array) && result.all?(Scalar)
 
@@ -70,16 +80,20 @@ module Peruby
         when 'defined' then args[0].nil? ? '' : 1
         when 'scalar' then @arguments.first&.run(env, :scalar)
         when 'wantarray' then { list: 1, scalar: '', void: nil }.fetch(env.want)
-        when 'abs' then Conv.to_num(args[0]).abs
+        when 'abs' then overloaded_abs(env, args[0])
         when 'int' then Conv.to_num(args[0]).to_i
         when 'sqrt' then Math.sqrt(Conv.to_num(args[0]))
         when 'sin', 'cos', 'exp', 'log' then Math.public_send(@name, Conv.to_num(args[0]))
         when 'atan2' then Math.atan2(Conv.to_num(args[0]), Conv.to_num(args[1]))
-        when 'sum' then list_values(env).sum { |value| Conv.to_num(value) }
+        when 'first', 'reduce', 'any', 'all', 'none' then list_utility_block(env, context)
+        when 'sum', 'sum0' then list_sum(env)
         when 'min' then list_values(env).min_by { |value| Conv.to_num(value) }
         when 'max' then list_values(env).max_by { |value| Conv.to_num(value) }
         when 'minstr' then list_values(env).min_by { |value| Conv.to_str(value) }
         when 'maxstr' then list_values(env).max_by { |value| Conv.to_str(value) }
+        when 'shuffle' then list_values(env).shuffle
+        when 'uniq' then list_values(env).uniq
+        when 'pairs' then list_values(env).each_slice(2).map { |pair| pair_reference(pair) }
         when 'plan' then env.runtime.test_builder.plan(Conv.to_num(args.last).to_i)
         when 'ok' then env.runtime.test_builder.ok(Conv.truthy?(args[0]), Conv.to_str(args[1]))
         when 'pass' then env.runtime.test_builder.ok(true, Conv.to_str(args[0]))
@@ -101,6 +115,7 @@ module Peruby
         when 'floor', 'ceil' then Conv.to_num(args[0]).public_send(@name)
         when 'fmod' then Conv.to_num(args[0]) % Conv.to_num(args[1])
         when 'strftime' then Time.at(Conv.to_num(args[1] || Time.now.to_i)).strftime(Conv.to_str(args[0]))
+        when 'INT_MAX' then (2**31) - 1
         when 'Dumper' then deep_value(args[0]).inspect
         when 'basename' then File.basename(Conv.to_str(args[0]))
         when 'dirname' then File.dirname(Conv.to_str(args[0]))
@@ -108,10 +123,12 @@ module Peruby
         when 'rel2abs' then File.expand_path(Conv.to_str(args[0]), Conv.to_str(args[1] || Dir.pwd))
         when 'getcwd' then Dir.pwd
         when 'abs_path' then File.realpath(Conv.to_str(args[0]))
+        when 'tempfile', 'tempdir' then temporary_value(args, context)
         when 'mkpath' then file_utils.mkdir_p(Conv.to_str(args[0])).last
         when 'rmtree' then file_utils.rm_rf(Conv.to_str(args[0])).length
         when 'encode_json' then json.generate(deep_value(args[0]))
         when 'decode_json' then ruby_value(json.parse(Conv.to_str(args[0])))
+        when 'encode', 'decode' then Conv.to_str(args[1]).encode(Conv.to_str(args[0]))
         when 'md5_hex' then digest::MD5.hexdigest(Conv.to_str(args[0]))
         when 'sha1_hex' then digest::SHA1.hexdigest(Conv.to_str(args[0]))
         when 'sha256_hex' then digest::SHA256.hexdigest(Conv.to_str(args[0]))
@@ -123,6 +140,7 @@ module Peruby
         when 'rand' then rand(args[0] ? Conv.to_num(args[0]) : 1.0)
         when 'srand' then seed_random(args[0])
         when 'time' then Time.now.to_i
+        when 'gettimeofday' then high_resolution_time(context)
         when 'localtime', 'gmtime' then time_parts(args[0], utc: @name == 'gmtime', context:)
         when 'sleep' then sleep(Conv.to_num(args[0] || 0))
         when 'times' then process_times(context)
@@ -164,6 +182,10 @@ module Peruby
         when 'kill' then Process.kill(args.shift, *args.map { |value| Conv.to_num(value).to_i })
         when 'exit' then raise PerlExit, Conv.to_num(args[0] || 0).to_i
         when 'getppid' then Process.ppid
+        when 'GetOptions' then get_options(env)
+        when 'O_RDONLY', 'O_WRONLY', 'O_RDWR', 'O_CREAT', 'O_TRUNC' then file_constant(@name)
+        when 'SEEK_SET', 'SEEK_CUR', 'SEEK_END' then IO.const_get(@name)
+        when 'EACCES', 'ENOENT' then Errno.const_get(@name)::Errno
         when 'warn' then warn_message(env)
         when 'die' then env.runtime.die(list_values(env), file: @file, line: @line)
         end
@@ -194,6 +216,100 @@ module Peruby
         return Conv.to_num(left) == Conv.to_num(right) if left.is_a?(Numeric) || right.is_a?(Numeric)
 
         Conv.to_str(left) == Conv.to_str(right)
+      end
+
+      def list_sum(env)
+        values = list_values(env)
+        return nil if values.empty? && @name == 'sum'
+
+        values.sum { |value| Conv.to_num(value) }
+      end
+
+      def overloaded_abs(env, value)
+        found, overloaded = env.runtime.overloaded(value, 'abs')
+        found ? overloaded : Conv.to_num(value).abs
+      end
+
+      def list_utility_block(env, context)
+        code = @arguments.first&.run(env, :scalar)
+        code = code.target if code.is_a?(Ref) && code.kind == 'CODE'
+        raise PerlError, "#{@name} requires a code reference" unless code.is_a?(Code)
+
+        cells = @arguments.drop(1).flat_map { |argument| argument.argument_cells(env) }
+        return reduce_cells(env, code, cells) if @name == 'reduce'
+
+        matches = cells.select { |cell| predicate(env, code, cell) }
+        return matches.first&.get if @name == 'first'
+
+        results = { 'any' => !matches.empty?, 'all' => matches.length == cells.length, 'none' => matches.empty? }
+        result = results.fetch(@name)
+        value = result ? 1 : ''
+        context == :list ? [Scalar.new(value)] : value
+      end
+
+      def predicate(env, code, cell)
+        code.environment.with_scope do
+          code.environment.bind(:scalar, '_', cell)
+          Conv.truthy?(env.runtime.call(code, [], :scalar))
+        end
+      end
+
+      def reduce_cells(env, code, cells)
+        return nil if cells.empty?
+
+        a = env.runtime.stash.glob("#{env.package}::a").scalar
+        b = env.runtime.stash.glob("#{env.package}::b").scalar
+        result = cells.first.get
+        cells.drop(1).each do |cell|
+          a.set(result)
+          b.set(cell.get)
+          result = env.runtime.call(code, [], :scalar)
+        end
+        result
+      end
+
+      def pair_reference(pair)
+        Ref.new(PerlArray.new(pair.map { |value| Scalar.new(value) }))
+      end
+
+      def high_resolution_time(context)
+        now = Time.now
+        context == :list ? [now.to_i, now.usec] : now.to_f
+      end
+
+      def temporary_value(args, context)
+        if @name == 'tempdir'
+          require 'tmpdir'
+          return Dir.mktmpdir(Conv.to_str(args[0] || 'peruby'))
+        end
+
+        require 'tempfile'
+        file = Tempfile.new(Conv.to_str(args[0] || 'peruby'))
+        values = [IOHandle.new(file), file.path]
+        context == :list ? values : values.first
+      end
+
+      def file_constant(name)
+        require 'fcntl'
+        Fcntl.const_get(name)
+      end
+
+      def get_options(env)
+        specifications = list_values(env).each_slice(2).to_h
+        env.fetch(:array, 'ARGV').cells.delete_if { |cell| consume_option?(cell, specifications) }
+        1
+      end
+
+      def consume_option?(cell, specifications)
+        option, inline = Conv.to_str(cell.get).delete_prefix('--').split('=', 2)
+        spec, target = specifications.find do |name, _value|
+          name.to_s.sub(/[=!:].*\z/, '') == option.delete_prefix('no-')
+        end
+        return false unless spec && target.is_a?(Ref) && target.target.is_a?(Scalar)
+
+        value = inline || (!spec.to_s.include?('=') && !option.start_with?('no-') ? 1 : '')
+        target.target.set(value)
+        true
       end
 
       def like?(value, pattern)
@@ -597,16 +713,20 @@ module Peruby
     class Use < Base
       CORE = ModuleLoader::INTERNAL_MODULES
 
-      def initialize(module_name, imports, disable)
+      def initialize(module_name, imports, disable, package)
         @module_name = module_name
         @imports = imports
         @disable = disable
+        @package = package
       end
 
       def run(env, context)
         imports, version, suppress = options
         env.runtime.configure_warnings(imports, disable: @disable) if @module_name == 'warnings'
+        configure_inc(env, imports) if @module_name == 'lib' && !@disable
         env.runtime.module_loader.require_module(@module_name) unless @disable
+        configure_inheritance(env, imports) if %w[parent base].include?(@module_name) && !@disable
+        configure_overload(env, imports) if @module_name == 'overload'
         check_version(env, version) if version
         invoke_import(env, imports, suppress)
         alias_imports(env, imports) unless @disable || suppress
@@ -646,9 +766,24 @@ module Peruby
       def alias_imports(env, imports)
         imports.each do |name|
           code = env.runtime.stash.fetch("#{@module_name}::#{name}")&.code
-          env.runtime.stash.glob("#{env.package}::#{name}").code = code if code
+          env.runtime.stash.glob("#{@package}::#{name}").code = code if code
         end
         env.runtime.stash.touch unless imports.empty?
+      end
+
+      def configure_inc(env, imports)
+        imports.reverse_each { |path| env.fetch(:array, 'INC').cells.unshift(Scalar.new(path)) }
+      end
+
+      def configure_inheritance(env, imports)
+        parents = imports.reject { |name| name == '-norequire' }
+        parents.each { |parent| env.runtime.module_loader.require_module(parent) } unless imports.include?('-norequire')
+        env.runtime.stash.glob("#{@package}::ISA").array.cells.concat(parents.map { |name| Scalar.new(name) })
+        env.runtime.stash.touch
+      end
+
+      def configure_overload(env, imports)
+        env.runtime.register_overload(@package, imports.each_slice(2).to_h, disable: @disable)
       end
     end
 

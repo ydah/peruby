@@ -69,7 +69,7 @@ module Peruby
     define :ModifierFor, :expression, :list
     define :Map, :body, :list, :grep
     define :Sort, :comparator, :list, :package
-    define :Use, :module_name, :imports, :disable
+    define :Use, :module_name, :imports, :disable, :package
     define :Require, :expression
     define :Eval, :body, :string
     define :Constant, :name, :value
