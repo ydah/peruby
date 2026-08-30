@@ -90,6 +90,14 @@ module Peruby
         end
       end
 
+      def scalar_callable
+        arguments = @arguments.argument_callable
+        lambda do |env|
+          code = resolve(env)
+          env.runtime.call(code, arguments.call(env, code.prototype), :scalar)
+        end
+      end
+
       private
 
       def resolve(env)
@@ -231,11 +239,45 @@ module Peruby
 
       def to_callable
         receiver = @receiver.to_callable
+        scalar_receiver = @receiver.scalar_callable if @receiver.respond_to?(:scalar_callable)
         arguments = @arguments.argument_callable
-        ->(env, context) { invoke(receiver.call(env, :scalar), env, context, arguments.call(env)) }
+        return static_callable(receiver, scalar_receiver, arguments, @arguments.empty?) unless @name.respond_to?(:run)
+
+        lambda do |env, context|
+          value = scalar_receiver ? scalar_receiver.call(env) : receiver.call(env, :scalar)
+          invoke(value, env, context, arguments.call(env))
+        end
       end
 
       private
+
+      def static_callable(receiver, scalar_receiver, arguments, no_arguments)
+        method = @name
+        cached_package = cached_name = cached_super = cached_generation = cached_code = nil
+        lambda do |env, context|
+          value = scalar_receiver ? scalar_receiver.call(env) : receiver.call(env, :scalar)
+          next invoke(value, env, context, arguments.call(env)) if %w[isa DOES can VERSION].include?(method)
+
+          package = value.is_a?(Ref) ? value.blessed : Conv.to_str(value)
+          raise PerlError, "Can't call method #{method} on unblessed reference" if package.nil?
+
+          super_from = method.start_with?('SUPER::') ? env.package : nil
+          resolved_name = method.delete_prefix('SUPER::')
+          generation = env.runtime.stash.generation
+          unless cached_package == package && cached_name == resolved_name && cached_super == super_from &&
+                 cached_generation == generation
+            cached_package = package
+            cached_name = resolved_name
+            cached_super = super_from
+            cached_generation = generation
+            cached_code = env.runtime.mro.resolve(package, resolved_name, super_from:)&.last
+          end
+          raise PerlError, "Can't locate object method #{resolved_name} via package #{package}" unless cached_code
+
+          cells = no_arguments ? [] : arguments.call(env)
+          env.runtime.call(cached_code, [Scalar.new(value), *cells], context)
+        end
+      end
 
       def invoke(receiver, env, context, argument_cells = @arguments.argument_cells(env))
         method = method_name(env)

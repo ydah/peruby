@@ -125,6 +125,8 @@ module Peruby
     end
 
     def call(code, arguments, context)
+      return call_compiled(code, arguments, context) if code.body.is_a?(Op::Compiled)
+
       validate_prototype(code, arguments.length)
       with_match_scope do
         loop do
@@ -138,6 +140,22 @@ module Peruby
           return context == :list ? Array(result).map(&:copy) : result
         end
       end
+    end
+
+    def call_compiled(code, arguments, context)
+      validate_prototype(code, arguments.length) if code.prototype
+      previous_match = @match_state
+      loop do
+        env = code.environment.call_frame(arguments, want: context, package: code.package, state_owner: code)
+        result = code.body.run_subroutine(env, context)
+        if result.is_a?(GotoRequest)
+          code = result.code
+          next
+        end
+        return context == :list ? Array(result).map(&:copy) : result
+      end
+    ensure
+      @match_state = previous_match
     end
 
     def validate_prototype(code, count)

@@ -24,25 +24,57 @@ module Peruby
 
       def to_callable
         right = @right.to_callable
+        scalar_right = @right.scalar_callable if @right.respond_to?(:scalar_callable)
+        left = @left.respond_to?(:lvalue_callable) ? @left.lvalue_callable : ->(env) { @left.lvalue(env, :list) }
         lambda do |env, context|
           if @operator == :'=' && @left.respond_to?(:aggregate_assignment?) && @left.aggregate_assignment?
             next assign_aggregate(env, context, right.call(env, :list))
           end
 
-          target = @left.lvalue(env, :list)
+          target = left.call(env)
           next assign_list(target, env, context) if target.is_a?(Array)
 
           value = if @operator == :'='
-                    right.call(env, :scalar)
+                    scalar_right ? scalar_right.call(env) : right.call(env, :scalar)
                   else
-                    assigned_value(target.get, right.call(env, :scalar))
+                    compiled_value(target.value, scalar_right ? scalar_right.call(env) : right.call(env, :scalar))
                   end
           target.set(value)
           context == :list ? [target] : value
         end
       end
 
+      def to_void_callable
+        right = @right.to_callable
+        scalar_right = @right.scalar_callable if @right.respond_to?(:scalar_callable)
+        left = @left.respond_to?(:lvalue_callable) ? @left.lvalue_callable : ->(env) { @left.lvalue(env, :list) }
+        lambda do |env|
+          if @operator == :'=' && @left.respond_to?(:aggregate_assignment?) && @left.aggregate_assignment?
+            next assign_aggregate(env, :void, right.call(env, :list))
+          end
+
+          target = left.call(env)
+          next assign_list(target, env, :void) if target.is_a?(Array)
+
+          right_value = scalar_right ? scalar_right.call(env) : right.call(env, :scalar)
+          value = @operator == :'=' ? right_value : compiled_value(target.value, right_value)
+          target.set(value)
+          value
+        end
+      end
+
       private
+
+      def compiled_value(left, right)
+        if left.is_a?(Numeric) && right.is_a?(Numeric)
+          return Conv.norm_int(left + right) if @operator == :'+='
+          return Conv.norm_int(left - right) if @operator == :'-='
+          return Conv.norm_int(left * right) if @operator == :'*='
+          return left.fdiv(right) if @operator == :'/='
+          return left % right if @operator == :'%='
+        end
+        assigned_value(left, right)
+      end
 
       def assign_aggregate(env, context, cells = @right.run(env, :list))
         values = cells.map(&:get)

@@ -52,6 +52,20 @@ module Peruby
         ->(env, context) { catch(:peruby_return) { callable.call(env, context) } }
       end
 
+      def to_void_callable
+        operations = @operations.map do |operation|
+          next operation.to_void_callable if operation.respond_to?(:to_void_callable)
+
+          callable = operation.to_callable
+          ->(env) { callable.call(env, :void) }
+        end
+        execute = ->(env) { operations.each { |operation| operation.call(env) } }
+        callable = @scoped ? ->(env) { env.with_scope { execute.call(env) } } : execute
+        return callable unless @warning_scope
+
+        ->(env) { env.runtime.with_warning_scope { callable.call(env) } }
+      end
+
       private
 
       def warning_callable(callable)
@@ -83,10 +97,12 @@ module Peruby
 
       def to_callable
         condition = @condition.to_callable
+        scalar_condition = @condition.scalar_callable if @condition.respond_to?(:scalar_callable)
         then_branch = @then_branch.to_callable
         else_branch = @else_branch&.to_callable
         lambda do |env, context|
-          branch = Conv.truthy?(condition.call(env, :scalar)) ? then_branch : else_branch
+          value = scalar_condition ? scalar_condition.call(env) : condition.call(env, :scalar)
+          branch = Conv.truthy?(value) ? then_branch : else_branch
           branch&.call(env, context)
         end
       end
@@ -112,13 +128,16 @@ module Peruby
 
       def to_callable
         condition = @condition.to_callable
+        scalar_condition = @condition.scalar_callable if @condition.respond_to?(:scalar_callable)
         body = @body.to_callable
+        void_body = @body.to_void_callable if @body.respond_to?(:to_void_callable)
         lambda do |env, _context|
           loop do
-            truth = Conv.truthy?(condition.call(env, :scalar))
+            value = scalar_condition ? scalar_condition.call(env) : condition.call(env, :scalar)
+            truth = Conv.truthy?(value)
             break if @until_loop ? truth : !truth
 
-            body.call(env, :void)
+            void_body ? void_body.call(env) : body.call(env, :void)
           end
           nil
         end

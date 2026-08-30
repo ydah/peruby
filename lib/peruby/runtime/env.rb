@@ -36,6 +36,11 @@ module Peruby
       self.class.new(@runtime, scopes: @scopes.dup << {}, want:, package:, state_owner:)
     end
 
+    def call_frame(arguments, want:, package:, state_owner:)
+      arguments_scope = { [:array, '_'].freeze => PerlArray.new(arguments) }
+      self.class.new(@runtime, scopes: @scopes.dup << arguments_scope, want:, package:, state_owner:)
+    end
+
     def capture
       self.class.new(@runtime, scopes: @scopes.map(&:dup), want: @want, package: @package, state_owner: @state_owner)
     end

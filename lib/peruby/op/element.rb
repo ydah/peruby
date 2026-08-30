@@ -26,6 +26,39 @@ module Peruby
         context == :list ? [cell] : cell&.get
       end
 
+      def to_callable
+        return super if @slice || @key_value
+
+        key = @key.to_callable
+        lvalue = lvalue_callable
+        lambda do |env, context|
+          cell = lvalue.call(env, key.call(env, :scalar))
+          context == :list ? [cell] : cell&.value
+        end
+      end
+
+      def scalar_callable
+        return unless !@slice && !@key_value
+
+        key = @key.scalar_callable if @key.respond_to?(:scalar_callable)
+        key ||= ->(env) { @key.run(env, :scalar) }
+        lvalue = lvalue_callable
+        ->(env) { lvalue.call(env, key.call(env))&.value }
+      end
+
+      def lvalue_callable
+        return ->(env, _key = nil) { lvalue(env, :list) } if @slice
+
+        container = aggregate_callable
+        kind = @kind
+        lambda do |env, supplied_key = nil|
+          key = supplied_key || @key.run(env, :scalar)
+          key = key.value if key.respond_to?(:value)
+          aggregate = container.call(env)
+          kind == :array ? aggregate.slot(Conv.to_num(key).to_i) : aggregate.slot(Conv.to_str(key))
+        end
+      end
+
       def lvalue(env, context)
         container = aggregate(env)
         unless @slice
@@ -51,6 +84,12 @@ module Peruby
       end
 
       private
+
+      def aggregate_callable
+        return ->(env) { aggregate(env) } unless @container.respond_to?(:aggregate_callable)
+
+        @container.aggregate_callable(@kind, dereference: @dereference)
+      end
 
       def aggregate(env)
         return @container.aggregate(env, @kind, dereference: @dereference) if @container.respond_to?(:aggregate)

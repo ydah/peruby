@@ -18,9 +18,36 @@ module Peruby
       end
 
       def to_callable
+        lookup = lookup_callable
         lambda do |env, context|
-          result(lookup(env), context)
+          value = lookup.call(env)
+          return value.list if context == :list && value.is_a?(PerlHash)
+          return value.cells.dup if context == :list && value.respond_to?(:cells)
+          return [value] if context == :list
+          return value.size if @sigil == :array
+          return value.cells.size if @sigil == :hash
+
+          value.value
         end
+      end
+
+      def scalar_callable
+        lookup = lookup_callable
+        sigil = @sigil
+        lambda do |env|
+          value = lookup.call(env)
+          next value.size if sigil == :array
+          next value.cells.size if sigil == :hash
+
+          value.value
+        end
+      end
+
+      def lvalue_callable = lookup_callable
+
+      def first_cell_callable
+        lookup = lookup_callable
+        ->(env) { (value = lookup.call(env)).respond_to?(:cells) ? value.cells.first : value }
       end
 
       def result(value, context)
@@ -69,7 +96,29 @@ module Peruby
         kind == @sigil ? lookup(env) : env.fetch(kind, @name)
       end
 
+      def aggregate_callable(kind, dereference: false)
+        return ->(env) { aggregate(env, kind, dereference:) } if dereference || kind != @sigil
+
+        lookup_callable
+      end
+
       private
+
+      def lookup_callable
+        key = @key
+        return ->(env) { env.fetch_key(key) } if @dynamic_match
+
+        cached_env = cached_generation = cached_value = nil
+        lambda do |env|
+          generation = env.generation
+          unless cached_env.equal?(env) && cached_generation == generation
+            cached_env = env
+            cached_generation = generation
+            cached_value = env.fetch_key(key)
+          end
+          cached_value
+        end
+      end
 
       def lookup(env)
         return env.fetch_key(@key) if @dynamic_match
@@ -205,8 +254,13 @@ module Peruby
 
       def to_callable
         initializer = @initializer&.to_callable
+        scalar_initializer = @initializer.scalar_callable if @initializer.respond_to?(:scalar_callable)
         lambda do |env, context|
-          values = initializer&.call(env, @sigil == :scalar ? :scalar : :list)
+          values = if @sigil == :scalar && scalar_initializer
+                     scalar_initializer.call(env)
+                   else
+                     initializer&.call(env, @sigil == :scalar ? :scalar : :list)
+                   end
           target = env.declare(@sigil, @name)
           assign(target, values) if initializer
           next Array(target.respond_to?(:cells) ? target.cells : target) if context == :list
@@ -309,7 +363,46 @@ module Peruby
         context == :list ? targets : values.size
       end
 
+      def to_callable
+        return scalar_declaration_callable if @variables.length == 1 && @variables.first.first == :scalar &&
+                                              @initializer.respond_to?(:first_cell_callable)
+
+        initializer = @initializer&.to_callable
+        lambda do |env, context|
+          values = initializer ? initializer.call(env, :list) : []
+          declare_values(env, context, values)
+        end
+      end
+
       private
+
+      def scalar_declaration_callable
+        source = @initializer.first_cell_callable
+        sigil, name = @variables.first
+        lambda do |env, context|
+          target = env.declare(sigil, name)
+          target.set(source.call(env)&.value)
+          context == :list ? [target] : 1
+        end
+      end
+
+      def declare_values(env, context, values)
+        targets = @variables.map { |sigil, name| env.declare(sigil, name) }
+        index = 0
+        targets.each do |target|
+          if target.is_a?(Scalar)
+            target.set(values[index]&.value)
+            index += 1
+          elsif target.is_a?(PerlArray)
+            target.cells.concat(values.drop(index).map(&:copy))
+            index = values.length
+          else
+            values.drop(index).each_slice(2) { |key, value| target.slot(Conv.to_str(key&.value)).set(value&.value) }
+            index = values.length
+          end
+        end
+        context == :list ? targets : values.size
+      end
 
       def declare_scalar(env, context)
         source = @initializer.first_cell(env)

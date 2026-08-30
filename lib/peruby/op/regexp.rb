@@ -29,6 +29,26 @@ module Peruby
         result(match, context)
       end
 
+      def match_callable
+        return if !@regexp || @quote.modifiers.include?('g')
+
+        regexp = @regexp
+        lambda do |value, env, context|
+          subject = value
+          subject = Conv.to_str(subject) unless subject.is_a?(String)
+          match = regexp.match(subject)
+          env.runtime.match!(match, subject) if match
+          next match ? 1 : '' unless context == :list
+
+          values = if match
+                     match.captures.empty? ? [1] : match.captures
+                   else
+                     []
+                   end
+          values.map { |value| Scalar.new(value) }
+        end
+      end
+
       private
 
       def global(regexp, cell, env, context)
@@ -87,10 +107,27 @@ module Peruby
 
       def to_callable
         subject = @subject.to_callable
-        ->(env, context) { bind(env, context) { subject.call(env, :scalar) } }
+        scalar_subject = @subject.scalar_callable if @subject.respond_to?(:scalar_callable)
+        lvalue = @subject.lvalue_callable if @subject.respond_to?(:lvalue_callable)
+        match = @pattern.match_callable if !@negated && @pattern.respond_to?(:match_callable)
+        lambda do |env, context|
+          value = scalar_subject ? scalar_subject.call(env) : subject.call(env, :scalar)
+          cell = lvalue&.call(env)
+          next match.call(cell ? cell.value : value, env, context) if match
+
+          apply_bound(cell || Scalar.new(value), env, context)
+        end
       end
 
       private
+
+      def apply_bound(cell, env, context)
+        result = apply(cell, env, @negated ? :scalar : context)
+        return result unless @negated
+
+        value = Conv.truthy?(result) ? '' : 1
+        context == :list ? [Scalar.new(value)] : value
+      end
 
       def bind(env, context)
         cell = begin

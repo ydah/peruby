@@ -36,6 +36,15 @@ module Peruby
         ->(_env, context) { context == :list ? [Scalar.new(value)] : value }
       end
 
+      def scalar_callable
+        return ->(_env) { @value } unless @value.is_a?(Lexer::Quote) || @value.is_a?(Lexer::Heredoc)
+        return if @value.is_a?(Lexer::Heredoc) || @value.operator == :backtick
+        return unless @value.is_a?(Lexer::Quote) && simple_interpolation?
+
+        callable = interpolated_callable
+        ->(env) { callable.call(env, :scalar) }
+      end
+
       private
 
       def simple_interpolation?

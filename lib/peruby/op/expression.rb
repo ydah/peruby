@@ -104,19 +104,63 @@ module Peruby
       end
 
       def to_callable
-        left = @left.to_callable
-        right = @right.to_callable
+        scalar = scalar_callable
         lambda do |env, context|
-          result = if %i[and or defined_or].include?(@operator)
-                     compiled_short_circuit(env, left, right)
-                   else
-                     calculate(left.call(env, :scalar), right.call(env, :scalar), env)
-                   end
+          result = scalar.call(env)
           context == :list ? Array(result).map { |value| Scalar.new(value) } : result
         end
       end
 
+      def scalar_callable
+        left = child_scalar(@left)
+        right = child_scalar(@right)
+        return ->(env) { compiled_scalar_short_circuit(env, left, right) } if %i[and or defined_or].include?(@operator)
+
+        ->(env) { compiled_calculate(left.call(env), right.call(env), env) }
+      end
+
       private
+
+      def child_scalar(operation)
+        callable = operation.scalar_callable if operation.respond_to?(:scalar_callable)
+        callable || ->(env) { operation.run(env, :scalar) }
+      end
+
+      def compiled_scalar_short_circuit(env, left_operation, right_operation)
+        left = left_operation.call(env)
+        return Conv.truthy?(left) ? right_operation.call(env) : left if @operator == :and
+        return Conv.truthy?(left) ? left : right_operation.call(env) if @operator == :or
+
+        left.nil? ? right_operation.call(env) : left
+      end
+
+      def compiled_calculate(left, right, env)
+        return calculate(left, right, env) if env.runtime.overloads?
+
+        if left.is_a?(Numeric) && right.is_a?(Numeric)
+          return Conv.norm_int(left + right) if @operator == :+
+          return Conv.norm_int(left - right) if @operator == :-
+          return Conv.norm_int(left * right) if @operator == :*
+          return left.fdiv(right) if @operator == :divide
+          return left % right if @operator == :modulo
+          return Conv.norm_int(left**right) if @operator == :pow
+          return compiled_numeric_comparison(left, right) if @operator.to_s.start_with?('num_')
+        end
+        calculate(left, right, env)
+      end
+
+      def compiled_numeric_comparison(left, right)
+        comparison = left <=> right
+        case @operator
+        when :num_eq then comparison.zero? ? 1 : ''
+        when :num_ne then comparison.zero? ? '' : 1
+        when :num_lt then comparison.negative? ? 1 : ''
+        when :num_gt then comparison.positive? ? 1 : ''
+        when :num_le then comparison <= 0 ? 1 : ''
+        when :num_ge then comparison >= 0 ? 1 : ''
+        else comparison
+        end
+      end
 
       def short_circuit(env)
         left = @left.run(env, :scalar)

@@ -24,8 +24,17 @@ module Peruby
       end
 
       def argument_callable
-        ->(env, prototype = nil) { argument_cells(env, prototype) }
+        return ->(_env, _prototype = nil) { [] } if @items.empty?
+
+        operations = @items.map(&:to_callable)
+        lambda do |env, prototype = nil|
+          next prototype_cells(env, prototype) if prototype
+
+          operations.flat_map { |operation| operation.call(env, :list) }
+        end
       end
+
+      def empty? = @items.empty?
 
       def lvalue(env, _context)
         @items.flat_map do |item|

@@ -7,11 +7,11 @@ same machine and scripts.
 
 | benchmark | P14 baseline (s) | compiled (s) | improvement |
 |---|---:|---:|---:|
-| fib.pl | 0.6183 | 0.4818 | 22.1% |
-| loop.pl | 1.3195 | 0.5335 | 59.6% |
-| method.pl | 1.0338 | 0.6630 | 35.9% |
-| regexp.pl | 1.2591 | 0.6217 | 50.6% |
-| total | 4.2307 | 2.3000 | 45.6% (1.84x) |
+| fib.pl | 0.6183 | 0.4915 | 20.5% |
+| loop.pl | 1.3195 | 0.4644 | 64.8% |
+| method.pl | 1.0338 | 0.6404 | 38.1% |
+| regexp.pl | 1.2591 | 0.4812 | 61.8% |
+| total | 4.2307 | 2.0775 | 50.9% (2.04x) |
 
 Process startup puts a fixed floor under the command comparison. The P15-05
 acceptance measurement compiles once and times execution with
@@ -20,11 +20,11 @@ fallback with the same harness:
 
 | benchmark | P14 tree (s) | compiled (s) | speedup |
 |---|---:|---:|---:|
-| fib.pl | 0.3577 | 0.2653 | 1.35x |
-| loop.pl | 1.0294 | 0.3155 | 3.26x |
-| method.pl | 0.7679 | 0.4565 | 1.68x |
-| regexp.pl | 0.9859 | 0.4002 | 2.46x |
-| total | 3.1409 | 1.4375 | 2.18x |
+| fib.pl | 0.3273 | 0.2536 | 1.29x |
+| loop.pl | 0.4483 | 0.2231 | 2.01x |
+| method.pl | 0.5580 | 0.3986 | 1.40x |
+| regexp.pl | 0.9611 | 0.2375 | 4.05x |
+| total | 2.2947 | 1.1128 | 2.06x |
 
 The loop target of at least 30%, the fib target of at least 20%, and the 2x
 combined execution target are met. Use `INTERPRETER=tree` for
@@ -43,7 +43,8 @@ The measured hot paths led to these changes:
 - lexical and code-glob lookup use generation-based caches with invalidation on declarations and redefinition;
 - simple final `return` avoids a throw/catch round trip;
 - static regexes and simple interpolation templates compile once;
-- hot expression, branch, loop, and sequence Ops compose into lambdas, with `--interpreter=tree` as fallback.
+- hot variable, argument, expression, branch, loop, method, and regexp paths compose into lambdas, with
+  `--interpreter=tree` as fallback.
 
 Regex compilation was already cached by pattern and modifiers. Method resolution
 now has the same symbol-generation fast path. Further work should target call
