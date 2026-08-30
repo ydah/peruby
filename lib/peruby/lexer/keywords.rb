@@ -33,6 +33,7 @@ module Peruby
       module_function
 
       def type(word, expect)
+        return :CONSTANT if word == 'constant'
         return :NOT if word == 'not'
         return operator_word(word) if expect == :operator && operator_word(word)
         return word.upcase.to_sym if %w[print printf say sort map grep].include?(word)

@@ -97,10 +97,11 @@ module Peruby
 
         keyword = Keywords.type(word, @state.expect)
         return keyword if keyword
+        return :FUNC if @known_subs.key?(word)
         return :FILEHANDLE if @indirect_print && word.match?(/\A[A-Z][A-Z0-9_]*\z/)
         return :STRING if remaining.lstrip.start_with?('=>')
         return :PACKAGE_NAME if word.include?('::') || remaining.lstrip.start_with?('->')
-        return :FUNC if @known_subs.key?(word) || remaining.lstrip.start_with?('(')
+        return :FUNC if remaining.lstrip.start_with?('(')
 
         :BAREWORD
       end

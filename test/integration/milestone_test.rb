@@ -51,4 +51,8 @@ class MilestoneTest < Minitest::Test
 
     assert_equal "sum=31 max=9\n", output(source)
   end
+
+  def test_use_constant_changes_following_lexing
+    assert_equal '3.14159', output('use constant PI => 3.14159; print PI;')
+  end
 end

@@ -17,6 +17,19 @@ module Peruby
       end
     end
 
+    # Constant subroutine installed by use constant.
+    class ConstantDef < Base
+      def initialize(name, value)
+        @name = name
+        @value = value
+      end
+
+      def run(env, _context)
+        package = @name.include?('::') ? @name.rpartition('::').first : env.package
+        env.runtime.stash.glob(@name).code = Code.new(@name, @value, env.capture, package)
+      end
+    end
+
     # Anonymous closure creation.
     class AnonSub < Base
       def initialize(body)

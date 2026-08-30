@@ -69,5 +69,6 @@ module Peruby
     define :Use, :module_name, :imports, :disable
     define :Require, :expression
     define :Eval, :body, :string
+    define :Constant, :name, :value
   end
 end

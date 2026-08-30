@@ -12,6 +12,7 @@ class Peruby::Parser::Grammar
         POSTFIX
         USE NO REQUIRE QW
         BEGIN CHECK INIT END EVAL
+        CONSTANT
         ASSIGNOP POW REPEAT EQ NE LE GE CMP SEQ SNE SLT SGT SLE SGE SCMP
         ANDAND OROR DORDOR AND OR XOR NOT MATCHOP NOTMATCHOP DOTDOT DOTDOTDOT
         INC DEC REFGEN ARROW
@@ -55,8 +56,12 @@ class Peruby::Parser::Grammar
       | MY variable initializer_opt ';' { result = node(:My, val[1], val[2], token: val[0]) }
       | OUR variable initializer_opt ';' { result = node(:Our, package_variable(val[1]), val[2], token: val[0]) }
       | PACKAGE package_name ';' { @package = val[1]; result = node(:Nop, token: val[0]) }
-      | USE package_name use_args ';' { result = node(:Use, val[1], val[2], false, token: val[0]) }
+      | USE package_name use_args ';' { register_imports(val[2]); result = node(:Use, val[1], val[2], false, token: val[0]) }
       | NO package_name use_args ';' { result = node(:Use, val[1], val[2], true, token: val[0]) }
+      | USE CONSTANT STRING FATCOMMA assignment ';' {
+          @known_subs[val[2].value] = ''
+          result = node(:Constant, qualify(val[2].value), val[4], token: val[0])
+        }
       | BEGIN block { phase(:begin, val[1], val[0]); result = node(:Nop, token: val[0]) }
       | CHECK block { phase(:check, val[1], val[0]); result = node(:Nop, token: val[0]) }
       | INIT block { phase(:init, val[1], val[0]); result = node(:Nop, token: val[0]) }
@@ -201,6 +206,7 @@ class Peruby::Parser::Grammar
       | '[' expr_opt ']' { result = node(:ArrayLiteral, list_items(val[1]), token: val[0]) }
       | HASHREF_LBRACE expr_opt RBRACE { result = node(:HashLiteral, list_items(val[1]), token: val[0]) }
       | FUNC '(' expr_opt ')' { result = node(:Call, val[0].value, list_items(val[2]), token: val[0]) }
+      | FUNC { result = node(:Call, qualify(val[0].value), [], token: val[0]) }
       | SUB block { result = node(:AnonSub, val[1], token: val[0]) }
       | LISTOP '(' MY SCALAR_VAR ',' expr ')' {
           declaration = node(:My, variable(:scalar, val[3]), nil, token: val[2])
@@ -254,8 +260,13 @@ end
 def parse(source, file: '-e', known_subs: {}, unit: nil)
   @package = 'main'
   @unit = unit
+  @known_subs = known_subs
   @tokens = Lexer.new(source, file:, known_subs:).each
   do_parse
+end
+
+def register_imports(imports)
+  imports.each { |name| @known_subs[name] = '' }
 end
 
 def phase(kind, block, token)

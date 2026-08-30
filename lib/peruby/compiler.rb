@@ -57,6 +57,7 @@ module Peruby
     def compile_use(node) = Op::Use.new(node.module_name, node.imports, node.disable)
     def compile_require(node) = Op::Require.new(compile(node.expression))
     def compile_eval(node) = Op::Eval.new(compile(node.body), node.string, file: node.file)
+    def compile_constant(node) = Op::ConstantDef.new(node.name, compile(node.value))
 
     def compile_my(node)
       initializer = node.initializer && compile(node.initializer)
