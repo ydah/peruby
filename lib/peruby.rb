@@ -2,6 +2,15 @@
 
 require_relative 'peruby/version'
 require_relative 'peruby/errors'
+require_relative 'peruby/runtime/scalar'
+require_relative 'peruby/runtime/perl_array'
+require_relative 'peruby/runtime/perl_hash'
+require_relative 'peruby/runtime/glob'
+require_relative 'peruby/runtime/ref'
+require_relative 'peruby/runtime/conv'
+require_relative 'peruby/runtime/stash'
+require_relative 'peruby/runtime/local_stack'
+require_relative 'peruby/op'
 
 # Pure Ruby implementation of a Perl 5 interpreter.
 module Peruby; end

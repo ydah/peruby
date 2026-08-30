@@ -1,0 +1,5 @@
+{
+  "stdout": "",
+  "stderr": "Not enough arguments for values at /Users/yudai.takada/ydah/peruby/spec/oracle/context/implicit_return.pl line 1, near \"values()\"\nNot enough arguments for values at /Users/yudai.takada/ydah/peruby/spec/oracle/context/implicit_return.pl line 1, near \"values()\"\nExecution of /Users/yudai.takada/ydah/peruby/spec/oracle/context/implicit_return.pl aborted due to compilation errors.\n",
+  "exit": 255
+}
