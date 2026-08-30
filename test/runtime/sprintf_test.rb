@@ -9,6 +9,8 @@ class SprintfTest < Minitest::Test
     assert_equal 'name=peruby count=003 hex=0xff', actual
     assert_equal 'b', Peruby::Sprintf.format('%2$s', %w[a b])
     assert_equal '65.66', Peruby::Sprintf.format('%v', ['AB'])
+    # rubocop:disable-next Style/FormatStringToken
+    assert_equal '   12:1.25', Peruby::Sprintf.format('%*d:%.*f', [5, 12, 2, 1.25])
     assert_raises(Peruby::PerlError) { Peruby::Sprintf.format('%n', [1]) }
   end
 

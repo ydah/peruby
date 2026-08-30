@@ -187,7 +187,21 @@ module Peruby
       def run(env, context)
         values = @initializer&.run(env, :list) || []
         targets = @variables.map { |sigil, name| env.declare(sigil, name) }
-        targets.each_with_index { |target, index| target.set(values[index]&.get) }
+        index = 0
+        targets.each do |target|
+          if target.is_a?(Scalar)
+            target.set(values[index]&.get)
+            index += 1
+          elsif target.is_a?(PerlArray)
+            target.cells.concat(values.drop(index).map(&:copy))
+            index = values.length
+          else
+            values.drop(index).each_slice(2) do |key, value|
+              target.slot(Conv.to_str(key&.get)).set(value&.get)
+            end
+            index = values.length
+          end
+        end
         context == :list ? targets : values.size
       end
     end

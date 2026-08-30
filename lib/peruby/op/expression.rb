@@ -48,6 +48,22 @@ module Peruby
       end
     end
 
+    # Post-increment/decrement preserving the old expression value.
+    class Postfix < Base
+      def initialize(operator, expression)
+        @operator = operator
+        @expression = expression
+      end
+
+      def run(env, context)
+        cell = @expression.lvalue(env, :scalar)
+        old = cell.get
+        value = @operator == :increment ? Conv.increment(old) : Conv.to_num(old) - 1
+        cell.set(value)
+        context == :list ? [Scalar.new(old)] : old
+      end
+    end
+
     # Arithmetic, comparison, and short-circuit binary expression.
     class Binary < Base
       OPERATIONS = {

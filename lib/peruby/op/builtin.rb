@@ -6,7 +6,7 @@ module Peruby
     class Builtin < Base
       NAMES = %w[
         open close binmode seek tell fileno eof length substr index rindex uc lc ucfirst lcfirst reverse join sprintf
-        chomp chop chr ord quotemeta pop shift unshift splice keys values defined scalar wantarray abs int sqrt sin
+        chomp chop chr ord quotemeta pop shift unshift splice keys values sort defined scalar wantarray abs int sqrt sin
         cos atan2 exp log hex oct rand srand time localtime gmtime sleep pack unpack mkdir rmdir unlink rename link
         symlink readlink truncate system warn die
       ].freeze
@@ -63,6 +63,7 @@ module Peruby
         when 'pack' then list_values(env).drop(1).pack(Conv.to_str(args[0]))
         when 'unpack' then Conv.to_str(args[1]).unpack(Conv.to_str(args[0]))
         when 'keys', 'values' then hash_values(env, @name)
+        when 'sort' then list_values(env).sort_by { |value| Conv.to_str(value) }
         when 'pop', 'shift' then array_remove(env, @name)
         when 'unshift' then array_unshift(env)
         when 'splice' then array_splice(env, context)

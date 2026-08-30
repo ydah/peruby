@@ -8,6 +8,8 @@ class Peruby::Parser::Grammar
         HASHREF_LBRACE SUBSCRIPT_LBRACE FILEHANDLE
         PRINT PRINTF SAY MY OUR LOCAL STATE RETURN IF ELSIF ELSE UNLESS WHILE UNTIL SUB SUB_NAME FOR FOREACH PACKAGE GOTO
         READLINE FILETEST
+        SORT MAP GREP FATCOMMA
+        POSTFIX
         ASSIGNOP POW REPEAT EQ NE LE GE CMP SEQ SNE SLT SGT SLE SGE SCMP
         ANDAND OROR DORDOR AND OR XOR NOT MATCHOP NOTMATCHOP DOTDOT DOTDOTDOT
         INC DEC REFGEN ARROW
@@ -16,6 +18,8 @@ class Peruby::Parser::Grammar
   # perldoc perlop: Terms and List Operators through logical or/xor, highest first.
   prechigh
     right POW
+    left INC DEC ARROW '[' SUBSCRIPT_LBRACE
+    left POSTFIX
     right '!' '~' UMINUS REFGEN
     left MATCHOP NOTMATCHOP
     left '*' '/' '%' REPEAT
@@ -27,7 +31,7 @@ class Peruby::Parser::Grammar
     nonassoc DOTDOT DOTDOTDOT
     right '?' ':'
     right '=' ASSIGNOP
-    left ','
+    left ',' FATCOMMA
     right LISTOP
     right NOT
     left AND
@@ -45,6 +49,7 @@ class Peruby::Parser::Grammar
     statement
       : ';' { result = node(:Nop, token: val[0]) }
       | expr ';' { result = val[0] }
+      | expr FOR expr ';' { result = node(:ModifierFor, val[0], val[2], token: val[1]) }
       | MY variable initializer_opt ';' { result = node(:My, val[1], val[2], token: val[0]) }
       | OUR variable initializer_opt ';' { result = node(:Our, package_variable(val[1]), val[2], token: val[0]) }
       | PACKAGE package_name ';' { @package = val[1]; result = node(:Nop, token: val[0]) }
@@ -80,6 +85,7 @@ class Peruby::Parser::Grammar
 
     block
       : LBRACE stmtseq RBRACE { result = node(:Block, val[1], token: val[0]) }
+      | LBRACE stmtseq expr RBRACE { result = node(:Block, val[1] << val[2], token: val[0]) }
 
     expr_opt
       : /* empty */ { result = nil }
@@ -88,6 +94,7 @@ class Peruby::Parser::Grammar
     expr
       : assignment
       | expr ',' assignment { result = append_list(val[0], val[2]) }
+      | expr FATCOMMA assignment { result = append_list(val[0], val[2]) }
 
     assignment
       : ternary
@@ -131,7 +138,7 @@ class Peruby::Parser::Grammar
       | binary NOTMATCHOP binary { result = node(:Bind, val[0], val[2], true, token: val[1]) }
 
     unary
-      : postfix
+      : postfix =POSTFIX
       | '-' unary =UMINUS { result = node(:Unary, :negate, val[1], token: val[0]) }
       | '+' unary =UMINUS { result = node(:Unary, :positive, val[1], token: val[0]) }
       | '!' unary { result = node(:Unary, :not, val[1], token: val[0]) }
@@ -152,6 +159,10 @@ class Peruby::Parser::Grammar
       | postfix ARROW PACKAGE_NAME '(' expr_opt ')' { result = node(:MethodCall, val[0], val[2].value, list_items(val[4]), token: token_of(val[0])) }
       | postfix ARROW SCALAR_VAR '(' expr_opt ')' { result = node(:MethodCall, val[0], variable(:scalar, val[2]), list_items(val[4]), token: token_of(val[0])) }
       | postfix ARROW '(' expr_opt ')' { result = node(:CodeCall, val[0], list_items(val[3]), token: token_of(val[0])) }
+      | postfix INC { result = node(:Postfix, :increment, val[0], token: val[1]) }
+      | postfix DEC { result = node(:Postfix, :decrement, val[0], token: val[1]) }
+      | postfix ARROW BAREWORD { result = node(:MethodCall, val[0], val[2].value, [], token: token_of(val[0])) }
+      | postfix ARROW PACKAGE_NAME { result = node(:MethodCall, val[0], val[2].value, [], token: token_of(val[0])) }
 
     term
       : NUMBER { result = node(:Literal, val[0].value, token: val[0]) }
@@ -184,6 +195,9 @@ class Peruby::Parser::Grammar
           declaration = node(:My, variable(:scalar, val[3]), nil, token: val[2])
           result = node(:Call, val[0].value, [declaration, *list_items(val[5])], token: val[0])
         }
+      | SORT unary { result = node(:Call, 'sort', [val[1]], token: val[0]) }
+      | MAP block unary { result = node(:Map, val[1], val[2], false, token: val[0]) }
+      | GREP block unary { result = node(:Map, val[1], val[2], true, token: val[0]) }
 
     variable
       : SCALAR_VAR { result = variable(:scalar, val[0]) }

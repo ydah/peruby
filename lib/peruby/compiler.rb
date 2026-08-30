@@ -51,6 +51,9 @@ module Peruby
     def compile_transliterate(node) = Op::Transliterate.new(node.quote)
     def compile_readline(node) = Op::Readline.new(node.handle)
     def compile_file_test(node) = Op::FileTest.new(node.operator, compile(node.expression))
+    def compile_postfix(node) = Op::Postfix.new(node.operator, compile(node.expression))
+    def compile_modifier_for(node) = Op::ModifierFor.new(compile(node.expression), compile(node.list))
+    def compile_map(node) = Op::Map.new(compile(node.body), compile(node.list), node.grep)
 
     def compile_my(node)
       initializer = node.initializer && compile(node.initializer)

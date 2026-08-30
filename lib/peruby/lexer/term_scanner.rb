@@ -111,7 +111,8 @@ module Peruby
           @sub_name_pending = true
           return @state.block!
         end
-        return @state.block! if %i[SUB_NAME ELSE DO BEGIN END MAP GREP SORT].include?(type)
+        return @state.block! if %i[SUB_NAME ELSE DO BEGIN END].include?(type)
+        return remaining.lstrip.start_with?('{') ? @state.block! : @state.operator! if %i[MAP GREP SORT].include?(type)
 
         @condition_pending = true if %i[IF ELSIF UNLESS WHILE UNTIL FOR FOREACH].include?(type)
 

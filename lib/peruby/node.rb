@@ -63,5 +63,8 @@ module Peruby
     define :FileTest, :operator, :expression
     define :Printf, :handle, :arguments
     define :Say, :handle, :arguments
+    define :Postfix, :operator, :expression
+    define :ModifierFor, :expression, :list
+    define :Map, :body, :list, :grep
   end
 end
