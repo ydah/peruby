@@ -37,6 +37,7 @@ module Peruby
     define :Assign, :operator, :left, :right
     define :List, :items
     define :Block, :statements
+    define :BareBlock, :body, :label
     define :If, :condition, :then_block, :else_block
     define :While, :condition, :body, :until_loop, :continue_block, :label
     define :CFor, :initializer, :condition, :step, :body, :continue_block, :label

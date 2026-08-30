@@ -29,6 +29,7 @@ module Peruby
 
     def compile_program(node) = Op::Sequence.new(node.statements.map { |item| compile(item) })
     def compile_block(node) = Op::Sequence.new(node.statements.map { |item| compile(item) }, scoped: true)
+    def compile_bare_block(node) = Op::BareBlock.new(compile(node.body), node.label)
     def compile_nop(_node) = Op::Literal.new(nil)
     def compile_literal(node) = Op::Literal.new(node.value)
     def compile_bareword(node) = Op::Literal.new(node.value)

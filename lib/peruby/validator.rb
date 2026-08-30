@@ -118,6 +118,10 @@ module Peruby
       end
     end
 
+    def visit_bare_block(node, state)
+      visit_loop(node.label) { visit(node.body, state) }
+    end
+
     def visit_c_for(node, state)
       loop_state = state.nested
       visit(node.initializer, loop_state)
@@ -150,6 +154,11 @@ module Peruby
       else
         visit(node.expression, state)
       end
+    end
+
+    def visit_modifier_for(node, state)
+      visit(node.list, state)
+      visit_loop(nil) { visit(node.expression, state) }
     end
 
     def visit_loop_jump(node, _state)

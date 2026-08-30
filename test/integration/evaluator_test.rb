@@ -91,11 +91,16 @@ class EvaluatorTest < Minitest::Test # rubocop:disable Metrics/ClassLength
                                 'last if $i==4; $s+=$i;} print "$i:$s";')
     assert_raises(Peruby::CompileError) { execute('last;') }
     assert_raises(Peruby::CompileError) { execute('while(1){last MISSING;}') }
+    assert_equal '13', execute('{print 1; last; print 2;} print 3;')
+    assert_equal '113', execute('OUT: {print 1; redo OUT if $x++<1; last OUT; print 2;} print 3;')
   end
 
   def test_do_block_and_statement_modifiers
     assert_equal '5:3', execute('my $x=do {2+3}; my $y=0; $y=3 if $x==5; $y=9 unless 1; print "$x:$y";')
     assert_equal '3', execute('my $i=0; $i++ while $i<3; print $i;')
+    assert_equal '123123', execute('print $_ for 1..3; print $_ foreach 1..3;')
+    assert_equal '1', execute('sub value {return 1 if 1; 2} print value();')
+    assert_equal '2', execute('last for 1..3; print 2;')
   end
 
   def test_package_switch_blocks_and_our_aliases
@@ -120,7 +125,7 @@ class EvaluatorTest < Minitest::Test # rubocop:disable Metrics/ClassLength
     assert_equal '2:3:4:5:1:1:1:', execute(source)
 
     assert_equal '1', execute('$x=1; eval {{local $x=2; die "stop";}}; print $x;')
-    assert_equal '1', execute('$x=1; while(1){{local $x=2; last;}} print $x;')
+    assert_equal '1', execute('$x=1; while(1){local $x=2; last;} print $x;')
     assert_equal '3b4:1a2', execute('@a=(1); %h=(a=>2); {local @a=(3); local %h=(b=>4); ' \
                                     'print @a,%h;} print q{:},@a,%h;')
     assert_equal '34:12', execute('$x=1; @x=(2); {local *x; $x=3; @x=(4); print $x,@x;} print q{:},$x,@x;')

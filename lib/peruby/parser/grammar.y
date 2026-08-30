@@ -56,8 +56,21 @@ class Peruby::Parser::Grammar
 
     statement
       : ';' { result = node(:Nop, token: val[0]) }
-      | expr ';' { result = val[0] }
-      | expr FOR expr ';' { result = node(:ModifierFor, val[0], val[2], token: val[1]) }
+      | modifiable_statement ';' { result = val[0] }
+      | modifiable_statement IF expr ';' {
+          result = node(:ModifierCondition, val[0], val[2], :if, token: token_of(val[0]))
+        }
+      | modifiable_statement UNLESS expr ';' {
+          result = node(:ModifierCondition, val[0], val[2], :unless, token: token_of(val[0]))
+        }
+      | modifiable_statement WHILE expr ';' {
+          result = node(:ModifierCondition, val[0], val[2], :while, token: token_of(val[0]))
+        }
+      | modifiable_statement UNTIL expr ';' {
+          result = node(:ModifierCondition, val[0], val[2], :until, token: token_of(val[0]))
+        }
+      | modifiable_statement FOR expr ';' { result = node(:ModifierFor, val[0], val[2], token: val[1]) }
+      | modifiable_statement FOREACH expr ';' { result = node(:ModifierFor, val[0], val[2], token: val[1]) }
       | MY variable initializer_opt ';' { result = node(:My, val[1], val[2], token: val[0]) }
       | STATE variable initializer_opt ';' { result = node(:State, val[1], val[2], token: val[0]) }
       | OUR variable initializer_opt ';' { result = node(:Our, package_variable(val[1]), val[2], token: val[0]) }
@@ -103,14 +116,7 @@ class Peruby::Parser::Grammar
       | CHECK block { phase(:check, val[1], val[0], @package); result = node(:Nop, token: val[0]) }
       | INIT block { phase(:init, val[1], val[0], @package); result = node(:Nop, token: val[0]) }
       | END block { phase(:end, val[1], val[0], @package); result = node(:Nop, token: val[0]) }
-      | RETURN expr_opt ';' { result = node(:Return, val[1], token: val[0]) }
       | GOTO CODE_VAR ';' { result = node(:Goto, val[1].value, token: val[0]) }
-      | loop_jump ';' { result = val[0] }
-      | loop_jump IF expr ';' { result = node(:ModifierCondition, val[0], val[2], :if, token: token_of(val[0])) }
-      | loop_jump UNLESS expr ';' { result = node(:ModifierCondition, val[0], val[2], :unless, token: token_of(val[0])) }
-      | PRINT filehandle_opt expr_opt ';' { result = output_statement(:Print, val[1], val[2], val[0]) }
-      | PRINTF filehandle_opt expr_opt ';' { result = output_statement(:Printf, val[1], val[2], val[0]) }
-      | SAY filehandle_opt expr_opt ';' { result = output_statement(:Say, val[1], val[2], val[0]) }
       | SUB SUB_NAME prototype_opt block {
           @known_subs[val[1].value] = val[2]&.start_with?('&') ? :listop : val[2]
           result = node(:SubDef, qualify(val[1].value), val[2], val[3], token: val[0])
@@ -120,16 +126,21 @@ class Peruby::Parser::Grammar
           result = node(:Nop, token: val[0])
         }
       | MY '(' expr ')' initializer_opt ';' { result = node(:My, ensure_list(val[2]), val[4], token: val[0]) }
-      | expr IF expr ';' { result = node(:ModifierCondition, val[0], val[2], :if, token: token_of(val[0])) }
-      | expr UNLESS expr ';' { result = node(:ModifierCondition, val[0], val[2], :unless, token: token_of(val[0])) }
-      | expr WHILE expr ';' { result = node(:ModifierCondition, val[0], val[2], :while, token: token_of(val[0])) }
-      | expr UNTIL expr ';' { result = node(:ModifierCondition, val[0], val[2], :until, token: token_of(val[0])) }
       | BAREWORD ':' while_statement { result = val[2].with(label: val[0].value) }
       | BAREWORD ':' for_statement { result = val[2].with(label: val[0].value) }
+      | BAREWORD ':' block { result = node(:BareBlock, val[2], val[0].value, token: val[0]) }
       | if_statement
       | while_statement
       | for_statement
-      | block
+      | block { result = node(:BareBlock, val[0], nil, token: token_of(val[0])) }
+
+    modifiable_statement
+      : expr
+      | RETURN expr_opt { result = node(:Return, val[1], token: val[0]) }
+      | loop_jump
+      | PRINT filehandle_opt expr_opt { result = output_statement(:Print, val[1], val[2], val[0]) }
+      | PRINTF filehandle_opt expr_opt { result = output_statement(:Printf, val[1], val[2], val[0]) }
+      | SAY filehandle_opt expr_opt { result = output_statement(:Say, val[1], val[2], val[0]) }
 
     initializer_opt
       : /* empty */ { result = nil }

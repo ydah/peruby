@@ -148,6 +148,24 @@ module Peruby
       end
     end
 
+    # A standalone Perl block behaves as a one-iteration loop.
+    class BareBlock < Base
+      def initialize(body, label)
+        @body = body
+        @label = label
+      end
+
+      def run(env, context)
+        loop do
+          return @body.run(env, context)
+        rescue LoopControl => e
+          raise unless e.label.nil? || e.label == @label
+
+          return nil unless e.kind == :redo
+        end
+      end
+    end
+
     # While or until loop operation.
     class While < Base
       include LoopExecution

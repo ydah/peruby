@@ -109,17 +109,23 @@ module Peruby
 
     # Statement modifier: EXPR for LIST, with $_ aliased to each source cell.
     class ModifierFor < Base
+      include LoopExecution
+
       def initialize(expression, list)
         @expression = expression
+        @body = expression
         @list = list
+        @label = nil
       end
 
       def run(env, _context)
         @list.run(env, :list).each do |cell|
+          keep_going = true
           env.with_scope do
             env.bind(:scalar, '_', cell)
-            @expression.run(env, :void)
+            keep_going = run_iteration?(env)
           end
+          break unless keep_going
         end
         nil
       end
