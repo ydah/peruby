@@ -27,6 +27,13 @@ module Peruby
         ->(env, prototype = nil) { argument_cells(env, prototype) }
       end
 
+      def lvalue(env, _context)
+        @items.flat_map do |item|
+          value = item.lvalue(env, :scalar)
+          value.is_a?(Array) ? value : [value]
+        end
+      end
+
       private
 
       def prototype_cells(env, prototype)

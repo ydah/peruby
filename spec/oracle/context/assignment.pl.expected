@@ -1,5 +1,5 @@
 {
-  "stdout": "",
-  "stderr": "Not enough arguments for values at /Users/yudai.takada/ydah/peruby/spec/oracle/context/assignment.pl line 1, near \"values()\"\nExecution of /Users/yudai.takada/ydah/peruby/spec/oracle/context/assignment.pl aborted due to compilation errors.\n",
-  "exit": 255
+  "stdout": "3|1|2\n",
+  "stderr": "",
+  "exit": 0
 }

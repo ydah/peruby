@@ -10,7 +10,7 @@ module Peruby
     attr_reader :stash, :stdout, :stderr, :match_state, :mro, :module_loader, :test_builder, :current_file,
                 :file_stat_path, :last_input_handle
 
-    # rubocop:disable-next Metrics/AbcSize
+    # rubocop:disable-next Metrics/AbcSize, Metrics/MethodLength
     def initialize(stdin: $stdin, stdout: $stdout, stderr: $stderr, refcount: false)
       @stash = Stash.new
       @stdout = stdout
@@ -29,6 +29,8 @@ module Peruby
       @warning_switch = @stash.glob('^W').scalar
       @stash.glob('$').scalar.set(Process.pid)
       @stash.glob('SIG').hash = PerlHash.new { |name, value| install_signal(name, value) }
+      env_cells = ENV.to_h { |name, value| [name, Scalar.new(value)] }
+      @stash.glob('ENV').hash = PerlHash.new(env_cells) { |name, value| update_environment(name, value) }
       @stash.glob('"').scalar.set(' ')
       @stash.glob(',').scalar.set(nil)
       @stash.glob('\\').scalar.set(nil)
@@ -225,6 +227,10 @@ module Peruby
       Signal.trap(name) { call(handler, [Scalar.new(name)], :void) }
     rescue ArgumentError => e
       raise PerlError, e.message
+    end
+
+    def update_environment(name, value)
+      value.nil? ? ENV.delete(name) : ENV[name] = Conv.to_str(value)
     end
 
     def register_overload(package, pairs, disable: false)

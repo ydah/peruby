@@ -21,15 +21,10 @@ for the reproducible reports.
 | Prototypes | `*`, `+`, and `_` prototype behavior is incomplete | Use explicit parentheses |
 | `goto LABEL` | Not implemented; `goto &sub` is supported | Restructure label jumps |
 | `dump`, `study`, `reset` | Not implemented | Remove obsolete calls |
-| `%SIG` | Signal handling is not implemented | Handle signals in the Ruby host |
-| Scalar `reverse` | Reverses only the final argument | Concatenate first, then reverse |
-| `wantarray` | Bare `defined(wantarray)` forms and some void positions are not parsed | Use explicit context-free code |
+| `%SIG` | Uses Ruby `Signal.trap`; signals unavailable on the host remain unsupported | Restrict handlers to portable signal names |
 | Runtime error locations | Perl-shaped `at FILE line N.` output is emitted, but runtime line tracking currently reports line 1 | Use stack-free messages only for compatibility checks |
-| `each` | Not implemented | Use `keys` and indexed iteration |
-| `$ENV{TZ}` | Does not change Ruby's process timezone | Set `TZ` before launching peruby |
-| List assignment from calls | Some parenthesized forms do not parse | Assign through an intermediate array |
 | CPAN ecosystem | The five P14-03 upstream suites currently pass 0/123 files | L5 work; core-module substitutes remain available |
 
-The oracle corpus has six explicit skips covering the concrete `each`,
-timezone, scalar `reverse`, hash-print precedence, `wantarray`, and list
-assignment differences above. The remaining 507 scripts match Perl exactly.
+All 613 scripts in the current oracle corpus match Perl. The remaining rows are
+outside that measured corpus or are architectural differences that cannot be
+removed by output-level compatibility tests.

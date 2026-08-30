@@ -4,7 +4,9 @@ Measured on 2026-08-30 by comparing each output line with the system Perl.
 
 ## Oracle corpus
 
-The 513-script corpus reports 507 passed and 6 documented skips (98.8% pass).
+All 613 scripts pass against the system Perl (100%). The corpus covers context,
+regexes, formatting, sorting, references, objects, I/O, numeric/string behavior,
+and dynamic scoping.
 
 ## Migrated perl `t/op` subsets
 

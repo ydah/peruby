@@ -146,7 +146,7 @@ module Peruby
         when 'times' then process_times(context)
         when 'pack' then list_values(env).drop(1).pack(Conv.to_str(args[0]))
         when 'unpack' then unpack_values(args, context)
-        when 'keys', 'values' then hash_values(env, @name)
+        when 'keys', 'values' then hash_values(env, @name, context)
         when 'each' then hash_each(env, context)
         when 'sort' then list_values(env).sort_by { |value| Conv.to_str(value) }
         when 'pop', 'shift' then array_remove(env, @name)
@@ -376,7 +376,9 @@ module Peruby
 
       def reverse(env, context)
         values = list_values(env)
-        context == :list ? values.reverse.map { |value| Scalar.new(value) } : Conv.to_str(values.last).reverse
+        return values.reverse.map { |value| Scalar.new(value) } if context == :list
+
+        values.map { |value| Conv.to_str(value) }.join.reverse
       end
 
       def time_parts(value, utc:, context:)
@@ -431,11 +433,12 @@ module Peruby
         -1
       end
 
-      def hash_values(env, name)
+      def hash_values(env, name, context)
         hash = @arguments.first.lvalue(env, :scalar)
         raise PerlError, "Type of arg 1 to #{name} must be hash" unless hash.is_a?(PerlHash)
 
-        name == 'keys' ? hash.keys : hash.keys.map { |key| hash.fetch(key) }
+        values = name == 'keys' ? hash.keys : hash.keys.map { |key| hash.fetch(key) }
+        context == :list ? values : values.length
       end
 
       def hash_each(env, context)

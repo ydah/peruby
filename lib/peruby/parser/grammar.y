@@ -129,6 +129,9 @@ class Peruby::Parser::Grammar
     block
       : LBRACE stmtseq RBRACE { result = node(:Block, val[1], token: val[0]) }
       | LBRACE stmtseq expr RBRACE { result = node(:Block, val[1] << val[2], token: val[0]) }
+      | LBRACE stmtseq RETURN expr RBRACE {
+          result = node(:Block, val[1] << node(:Return, val[3], token: val[2]), token: val[0])
+        }
 
     expr_opt
       : /* empty */ { result = nil }
