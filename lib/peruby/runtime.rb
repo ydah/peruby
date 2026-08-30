@@ -7,7 +7,8 @@ require_relative 'runtime/code'
 module Peruby
   # Process-wide interpreter state.
   class Runtime
-    attr_reader :stash, :stdout, :stderr, :match_state, :mro, :module_loader, :test_builder, :current_file
+    attr_reader :stash, :stdout, :stderr, :match_state, :mro, :module_loader, :test_builder, :current_file,
+                :file_stat_path
 
     # rubocop:disable-next Metrics/AbcSize
     def initialize(stdin: $stdin, stdout: $stdout, stderr: $stderr, refcount: false)
@@ -155,6 +156,14 @@ module Peruby
       warning('uninitialized', 'Use of uninitialized value') if value.nil?
       warning('numeric', %(Argument "#{value}" isn't numeric)) if value.is_a?(String) && !Conv::NUM_RE.match?(value)
       Conv.to_num(value)
+    end
+
+    def file_stat(path, lstat: false)
+      return @file_stat if path == '_'
+
+      @file_stat_path = path
+      @file_stat = nil
+      @file_stat = File.public_send(lstat ? :lstat : :stat, path)
     end
 
     def register_object(reference)

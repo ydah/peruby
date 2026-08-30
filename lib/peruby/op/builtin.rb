@@ -5,7 +5,9 @@ module Peruby
     # Standard-library-backed Perl built-ins that do not need custom syntax.
     class Builtin < Base # rubocop:disable Metrics/ClassLength
       NAMES = %w[
-        open close binmode seek tell fileno eof length substr index rindex uc lc ucfirst lcfirst reverse join sprintf
+        open close binmode seek tell fileno eof opendir readdir closedir rewinddir stat lstat chmod chown utime flock
+        glob
+        length substr index rindex uc lc ucfirst lcfirst reverse join sprintf
         chomp chop chr ord quotemeta pop shift unshift splice keys values each sort defined scalar wantarray
         abs int sqrt sin
         cos atan2 exp log hex oct rand srand time localtime gmtime sleep pack unpack mkdir rmdir unlink rename link
@@ -135,6 +137,16 @@ module Peruby
         when 'tell' then handle(env, @arguments.first, args[0]).io.tell
         when 'fileno' then handle(env, @arguments.first, args[0]).io.fileno
         when 'eof' then handle(env, @arguments.first, args[0]).io.eof? ? 1 : ''
+        when 'opendir' then open_directory(env, args)
+        when 'readdir' then read_directory(env, args, context)
+        when 'closedir' then directory_handle(env, args).close
+        when 'rewinddir' then directory_handle(env, args).rewind
+        when 'stat', 'lstat' then stat_values(env, args, context)
+        when 'chmod' then File.chmod(Conv.to_num(args.shift).to_i, *args.map { |value| Conv.to_str(value) })
+        when 'chown' then File.chown(Conv.to_num(args.shift).to_i, Conv.to_num(args.shift).to_i, *args.map(&:to_s))
+        when 'utime' then file_utime(args)
+        when 'flock' then handle(env, @arguments.first, args[0]).io.flock(Conv.to_num(args[1]).to_i) ? 1 : ''
+        when 'glob' then glob_values(args, context)
         when 'mkdir', 'rmdir', 'unlink', 'truncate' then file_operation(args)
         when 'rename', 'link', 'symlink' then File.public_send(@name, *args.map { |value| Conv.to_str(value) }) && 1
         when 'readlink' then File.readlink(Conv.to_str(args[0]))
@@ -348,6 +360,56 @@ module Peruby
         1
       end
 
+      def open_directory(env, args)
+        assign_handle(env, @arguments.first, args[0], DirectoryHandle.new(Conv.to_str(args[1])))
+        1
+      end
+
+      def directory_handle(env, args)
+        value = @arguments.first&.run(env, :scalar)
+        return value if value.is_a?(DirectoryHandle)
+
+        handle = env.runtime.stash.glob(Conv.to_str(args[0])).io
+        raise PerlError, 'readdir() attempted on invalid dirhandle' unless handle.is_a?(DirectoryHandle)
+
+        handle
+      end
+
+      def read_directory(env, args, context)
+        directory = directory_handle(env, args)
+        return directory.read if context != :list
+
+        entries = []
+        loop do
+          entry = directory.read
+          break unless entry
+
+          entries << entry
+        end
+        entries
+      end
+
+      def stat_values(env, args, context)
+        stat = env.runtime.file_stat(Conv.to_str(args[0]), lstat: @name == 'lstat')
+        return 1 unless context == :list
+
+        [stat.dev, stat.ino, stat.mode, stat.nlink, stat.uid, stat.gid, stat.rdev, stat.size,
+         stat.atime.to_i, stat.mtime.to_i, stat.ctime.to_i, stat.blksize, stat.blocks]
+      end
+
+      def file_utime(args)
+        access = Time.at(Conv.to_num(args.shift))
+        modify = Time.at(Conv.to_num(args.shift))
+        File.utime(access, modify, *args.map { |value| Conv.to_str(value) })
+      end
+
+      def glob_values(args, context)
+        return args.flat_map { |pattern| Dir.glob(Conv.to_str(pattern)) } if context == :list
+
+        @glob_values = Dir.glob(Conv.to_str(args[0])) if @glob_values.nil? || @glob_values.empty?
+        @glob_values.shift
+      end
+
       def file_operation(args)
         case @name
         when 'mkdir' then Dir.mkdir(Conv.to_str(args[0]), Conv.to_num(args[1] || 0o777).to_i)
@@ -388,7 +450,7 @@ module Peruby
 
       def run(env, context)
         path = Conv.to_str(@expression.run(env, :scalar))
-        result = test(path)
+        result = test(path, env)
         context == :list ? [Scalar.new(result)] : result
       rescue SystemCallError
         context == :list ? [Scalar.new('')] : ''
@@ -396,19 +458,41 @@ module Peruby
 
       private
 
-      def test(path)
-        predicates = { 'e' => :exist?, 'f' => :file?, 'd' => :directory?, 'l' => :symlink?, 'r' => :readable?,
-                       'w' => :writable?, 'x' => :executable?, 'z' => :zero?, 'p' => :pipe?, 'S' => :socket? }
-        return File.size(path) if @operator == 's'
-        return File.empty?(path) ? 1 : '' if @operator == 'z'
-        return File.public_send(predicates.fetch(@operator), path) ? 1 : '' if predicates.key?(@operator)
+      # rubocop:disable-next Metrics/AbcSize
+      def test(path, env)
+        return tty(path, env) if @operator == 't'
 
-        stat = File.stat(path)
+        stat = env.runtime.file_stat(path, lstat: @operator == 'l')
+        actual_path = path == '_' ? env.runtime.file_stat_path : path
+        predicates = { 'e' => true, 'f' => stat.file?, 'd' => stat.directory?, 'l' => stat.symlink?,
+                       'r' => File.readable?(actual_path), 'w' => File.writable?(actual_path),
+                       'x' => File.executable?(actual_path), 'z' => stat.zero?, 'p' => stat.pipe?, 'S' => stat.socket?,
+                       'b' => stat.blockdev?, 'c' => stat.chardev?, 'u' => stat.setuid?, 'g' => stat.setgid?,
+                       'k' => stat.sticky? }
+        return stat.size if @operator == 's'
+        return text_file?(actual_path) == (@operator == 'T') ? 1 : '' if %w[T B].include?(@operator)
+        return predicates.fetch(@operator) ? 1 : '' if predicates.key?(@operator)
+
         return (Time.now - stat.mtime) / 86_400 if @operator == 'M'
         return (Time.now - stat.atime) / 86_400 if @operator == 'A'
         return (Time.now - stat.ctime) / 86_400 if @operator == 'C'
 
         ''
+      end
+
+      def tty(path, env)
+        handle = env.runtime.stash.glob(path).io
+        io = handle&.io
+        io&.tty? ? 1 : ''
+      end
+
+      def text_file?(path)
+        bytes = File.binread(path, 1024).bytes
+        return true if bytes.empty?
+        return false if bytes.include?(0)
+
+        controls = bytes.count { |byte| byte < 32 && ![9, 10, 12, 13].include?(byte) }
+        controls.fdiv(bytes.length) < 0.3
       end
     end
 
