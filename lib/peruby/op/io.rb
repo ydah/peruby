@@ -55,12 +55,11 @@ module Peruby
       end
 
       def run(env, context)
-        handle = resolve(env)
         separator = env.fetch(:scalar, '/').get
         if context == :list
           values = []
           loop do
-            record = handle.read_record(separator)
+            record = read(env, separator)
             break unless record
 
             values << Scalar.new(record)
@@ -68,12 +67,19 @@ module Peruby
           return values
         end
 
-        value = handle.read_record(separator)
-        env.runtime.stash.glob('.').scalar.set(handle.lineno)
-        value
+        read(env, separator)
       end
 
       private
+
+      def read(env, separator)
+        return env.runtime.read_argv(separator) if @handle.empty?
+
+        handle = resolve(env)
+        value = handle.read_record(separator)
+        env.runtime.note_input(handle) if value
+        value
+      end
 
       def resolve(env)
         return env.runtime.stash.glob('STDIN').io if @handle.nil? || @handle.empty?
@@ -87,6 +93,20 @@ module Peruby
         return lexical if lexical.is_a?(IOHandle)
 
         env.runtime.stash.glob(@handle).io || raise(PerlError, "readline() on closed filehandle #{@handle}")
+      end
+    end
+
+    # Perl's readline-in-while shorthand assigns $_ and tests definedness.
+    class ReadlineCondition < Base
+      def initialize(readline)
+        @readline = readline
+      end
+
+      def run(env, context)
+        value = @readline.run(env, :scalar)
+        env.fetch(:scalar, '_').set(value)
+        result = value.nil? ? '' : 1
+        context == :list ? [Scalar.new(result)] : result
       end
     end
   end

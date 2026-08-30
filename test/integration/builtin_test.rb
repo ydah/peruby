@@ -47,6 +47,19 @@ class BuiltinIntegrationTest < Minitest::Test
     assert_match(/\A9:70:.*1970\z/, output('my @t=localtime(0); print scalar(@t),":",$t[5],":",scalar(localtime(0));'))
   end
 
+  def test_pack_templates_and_unpack_context
+    source = <<~PERL
+      my $packed=pack("A4a4Z4nNvVCcsSlLqQH4h4x2","xy","zw","hi",4660,305419896,4660,305419896,
+                      255,-1,-2,65535,-2,4294967295,-2,4294967295,"12ab","12ab");
+      $,="|"; print unpack("A4a4Z4nNvVCcsSlLqQH4h4",$packed);
+    PERL
+    expected = ['xy', "zw\0\0", 'hi', 4660, 305_419_896, 4660, 305_419_896, 255, -1, -2, 65_535, -2,
+                4_294_967_295, -2, 4_294_967_295, '12ab', '12ab'].join('|')
+
+    assert_equal expected, output(source)
+    assert_equal '65', output('my $packed=pack("C2",65,66); my $first=unpack("C2",$packed); print $first;')
+  end
+
   def test_process_status_fork_exec_and_signals
     assert_equal '1792', output("system(#{RbConfig.ruby.inspect},\"-e\",\"exit 7\"); print $?;")
     source = <<~PERL

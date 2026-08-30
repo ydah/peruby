@@ -1,13 +1,15 @@
 # frozen_string_literal: true
 
 require 'English'
+require 'stringio'
 
 module Peruby
   module Op
     # Standard-library-backed Perl built-ins that do not need custom syntax.
     class Builtin < Base # rubocop:disable Metrics/ClassLength
       NAMES = %w[
-        open close binmode seek tell fileno eof opendir readdir closedir rewinddir stat lstat chmod chown utime flock
+        open close binmode seek tell fileno eof select opendir readdir closedir rewinddir stat lstat chmod chown utime
+        flock
         glob
         length substr index rindex uc lc ucfirst lcfirst reverse join sprintf
         chomp chop chr ord quotemeta pop shift unshift splice keys values each sort defined scalar wantarray
@@ -140,7 +142,8 @@ module Peruby
           handle(env, @arguments.first, args[0]).io.seek(Conv.to_num(args[1]), Conv.to_num(args[2]).to_i) && 1
         when 'tell' then handle(env, @arguments.first, args[0]).io.tell
         when 'fileno' then handle(env, @arguments.first, args[0]).io.fileno
-        when 'eof' then handle(env, @arguments.first, args[0]).io.eof? ? 1 : ''
+        when 'eof' then eof_value(env, args)
+        when 'select' then select_output(env, args)
         when 'opendir' then open_directory(env, args)
         when 'readdir' then read_directory(env, args, context)
         when 'closedir' then directory_handle(env, args).close
@@ -374,24 +377,48 @@ module Peruby
 
       def open_handle(env, args)
         target = @arguments.first
-        mode, path = open_mode(args.drop(1))
-        # rubocop:disable-next Style/FileOpen
-        io = File.open(path, mode)
-        assign_handle(env, target, args[0], IOHandle.new(io))
+        values = @arguments.drop(1).flat_map { |argument| argument.run(env, :list) }.map(&:get)
+        marker, layers, source = open_spec(values)
+        io = open_io(marker, source, values.drop(2))
+        apply_layers(io, layers)
+        assign_handle(env, target, args[0], IOHandle.new(io, layers:))
         1
       end
 
-      def open_mode(args)
-        if args.length == 1
-          spec = Conv.to_str(args[0])
-          marker = spec.slice!(/\A(?:\+?[<>]{1,2})/) || '<'
-          return [ruby_mode(marker), spec]
+      def open_spec(values)
+        if values.length == 1
+          source = Conv.to_str(values[0])
+          marker = source.slice!(/\A(?:\+?[<>]{1,2}|-\||\|-)/) || '<'
+          marker, layers = marker.split(':', 2)
+          return [marker, layers, source]
         end
-        [ruby_mode(Conv.to_str(args[0]).split(':').first), Conv.to_str(args[1])]
+        marker, layers = Conv.to_str(values[0]).split(':', 2)
+        [marker, layers, values[1]]
       end
 
       def ruby_mode(marker)
         { '<' => 'r', '>' => 'w', '>>' => 'a', '+<' => 'r+', '+>' => 'w+', '+>>' => 'a+' }.fetch(marker, marker)
+      end
+
+      def open_io(marker, source, command_tail)
+        if %w[-| |-].include?(marker)
+          command = [Conv.to_str(source), *command_tail.map { |item| Conv.to_str(item) }]
+          return IO.popen(command, marker == '-|' ? 'r' : 'w')
+        end
+
+        if source.is_a?(Ref) && source.target.is_a?(Scalar)
+          return StringIO.new(Conv.to_str(source.target.get), ruby_mode(marker))
+        end
+
+        File.open(Conv.to_str(source), ruby_mode(marker))
+      end
+
+      def apply_layers(io, layers)
+        return unless layers
+
+        encoding = layers[/encoding\(([^)]+)\)/, 1] || ('UTF-8' if layers == 'utf8')
+        io.set_encoding(encoding) if encoding && io.respond_to?(:set_encoding)
+        io.binmode if layers == 'raw'
       end
 
       def assign_handle(env, operation, value, io_handle)
@@ -414,9 +441,20 @@ module Peruby
       def binmode(env, args)
         io_handle = handle(env, @arguments.first, args[0])
         layer = Conv.to_str(args[1] || ':raw')
-        io_handle.io.binmode
+        apply_layers(io_handle.io, layer.delete_prefix(':'))
         io_handle.layers << layer
         1
+      end
+
+      def eof_value(env, args)
+        io_handle = args.empty? ? env.runtime.last_input_handle : handle(env, @arguments.first, args[0])
+        io_handle ||= env.runtime.stash.glob('STDIN').io
+        io_handle.io.eof? ? 1 : ''
+      end
+
+      def select_output(env, args)
+        io_handle = args.empty? ? nil : handle(env, @arguments.first, args[0])
+        env.runtime.select_output(io_handle)
       end
 
       def open_directory(env, args)

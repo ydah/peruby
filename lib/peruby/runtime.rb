@@ -6,9 +6,9 @@ require_relative 'runtime/code'
 
 module Peruby
   # Process-wide interpreter state.
-  class Runtime
+  class Runtime # rubocop:disable Metrics/ClassLength
     attr_reader :stash, :stdout, :stderr, :match_state, :mro, :module_loader, :test_builder, :current_file,
-                :file_stat_path
+                :file_stat_path, :last_input_handle
 
     # rubocop:disable-next Metrics/AbcSize
     def initialize(stdin: $stdin, stdout: $stdout, stderr: $stderr, refcount: false)
@@ -32,9 +32,13 @@ module Peruby
       @stash.glob(',').scalar.set(nil)
       @stash.glob('\\').scalar.set(nil)
       @stash.glob('/').scalar.set("\n")
-      @stash.glob('STDIN').io = IOHandle.new(stdin)
+      @stdin_handle = IOHandle.new(stdin)
+      @stash.glob('STDIN').io = @stdin_handle
       @stash.glob('STDOUT').io = IOHandle.new(stdout)
       @stash.glob('STDERR').io = IOHandle.new(stderr)
+      @stash.glob('ARGVOUT').io = IOHandle.new(stdout)
+      @selected_output = @stash.glob('STDOUT').io
+      @stash.glob('|').scalar = Scalar.new { |value| @selected_output.io.sync = Conv.truthy?(value) }
       @stash.glob('INC').array.cells << Scalar.new('.')
     end
 
@@ -43,11 +47,41 @@ module Peruby
     end
 
     def output(handle, env = nil)
+      return @selected_output.io unless handle
+
       if env && handle
         lexical = env.fetch(:scalar, handle).get
         return lexical.io if lexical.is_a?(IOHandle)
       end
-      @stash.glob(handle || 'STDOUT').io&.io || (handle == 'STDERR' ? @stderr : @stdout)
+      @stash.glob(handle).io&.io || (handle == 'STDERR' ? @stderr : @stdout)
+    end
+
+    def select_output(handle = nil)
+      previous = @selected_output
+      @selected_output = handle if handle
+      previous
+    end
+
+    def read_argv(separator)
+      loop do
+        open_next_argv unless @argv_handle || @argv_finished
+        return nil unless @argv_handle
+
+        value = @argv_handle.read_record(separator)
+        if value
+          @last_input_handle = @argv_handle
+          @argv_lineno = (@argv_lineno || 0) + 1
+          @stash.glob('.').scalar.set(@argv_lineno)
+          return value
+        end
+        @argv_handle.close unless @argv_handle.equal?(@stdin_handle)
+        @argv_handle = nil
+      end
+    end
+
+    def note_input(handle)
+      @last_input_handle = handle
+      @stash.glob('.').scalar.set(handle.lineno)
     end
 
     def match!(match, subject)
@@ -190,6 +224,21 @@ module Peruby
       Signal.trap(name) { call(handler, [Scalar.new(name)], :void) }
     rescue ArgumentError => e
       raise PerlError, e.message
+    end
+
+    def open_next_argv
+      cell = @stash.glob('ARGV').array.cells.shift
+      if cell
+        path = Conv.to_str(cell.get)
+        @stash.glob('ARGV').scalar.set(path)
+        @argv_handle = path == '-' ? @stdin_handle : IOHandle.new(File.open(path))
+      elsif !defined?(@argv_started)
+        @argv_started = true
+        @stash.glob('ARGV').scalar.set('-')
+        @argv_handle = @stdin_handle
+      else
+        @argv_finished = true
+      end
     end
 
     def register_phase(kind, operation)

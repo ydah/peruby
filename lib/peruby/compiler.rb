@@ -106,7 +106,12 @@ module Peruby
       Op::Conditional.new(compile(node.condition), compile(node.then_block), otherwise)
     end
 
-    def compile_while(node) = Op::While.new(compile(node.condition), compile(node.body), node.until_loop)
+    def compile_while(node)
+      condition = compile(node.condition)
+      condition = Op::ReadlineCondition.new(condition) if node.condition.is_a?(Node::Readline)
+      Op::While.new(condition, compile(node.body), node.until_loop)
+    end
+
     def compile_print(node) = Op::Print.new(node.handle, node.arguments && compile(node.arguments))
     def compile_printf(node) = Op::Printf.new(node.handle, node.arguments && compile(node.arguments))
     def compile_say(node) = Op::Say.new(node.handle, node.arguments && compile(node.arguments))

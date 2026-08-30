@@ -27,7 +27,7 @@ module Peruby
       ].freeze
 
       FUNC0 = %w[caller eof getlogin getppid getpwnam time times wantarray].freeze
-      SPECIAL_VARIABLES = ['_', '@', '!', '/', '\\', ',', '"', ';', '.', '0', '?', '$', '^W', '^O', ']', '[',
+      SPECIAL_VARIABLES = ['_', '@', '!', '/', '\\', ',', '"', ';', '.', '0', '?', '$', '|', '^W', '^O', ']', '[',
                            '+', '-', '`', "'", '&'].freeze
 
       module_function

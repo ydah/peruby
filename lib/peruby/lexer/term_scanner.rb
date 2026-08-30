@@ -70,7 +70,7 @@ module Peruby
 
       def variable_type(sigil, literal)
         return :ARRAY_LAST if literal.start_with?('$#')
-        return :SPECIAL_VAR if literal == '$$' || literal.match?(%r{\A\$[\d_@!/\\,";.?^`'&+-]})
+        return :SPECIAL_VAR if literal == '$$' || literal.match?(%r{\A\$[\d_@!/\\,";.?|^`'&+-]})
         return :SCALAR_DEREF if literal.start_with?('$$')
         return dereference_type(sigil) if literal[1] == '$'
 
