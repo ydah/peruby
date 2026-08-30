@@ -1,0 +1,251 @@
+# frozen_string_literal: true
+
+module Peruby
+  module Op
+    # Standard-library-backed Perl built-ins that do not need custom syntax.
+    class Builtin < Base
+      NAMES = %w[
+        open close binmode seek tell fileno eof length substr index rindex uc lc ucfirst lcfirst reverse join sprintf
+        chomp chop chr ord quotemeta pop shift unshift splice keys values defined scalar wantarray abs int sqrt sin
+        cos atan2 exp log hex oct rand srand time localtime gmtime sleep pack unpack mkdir rmdir unlink rename link
+        symlink readlink truncate system warn die
+      ].freeze
+
+      def self.supports?(name) = NAMES.include?(name)
+
+      def initialize(name, arguments)
+        @name = name
+        @arguments = arguments
+      end
+
+      def run(env, context)
+        result = dispatch(env, context)
+        return result if result.is_a?(Array) && result.all?(Scalar)
+
+        context == :list ? Array(result).map { |value| Scalar.new(value) } : result
+      end
+
+      private
+
+      # rubocop:disable-next Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/MethodLength, Metrics/PerceivedComplexity
+      def dispatch(env, context)
+        args = scalar_values(env)
+        case @name
+        when 'length' then Conv.to_str(args[0]).length
+        when 'uc' then Conv.to_str(args[0]).upcase
+        when 'lc' then Conv.to_str(args[0]).downcase
+        when 'ucfirst' then Conv.to_str(args[0]).sub(/./, &:upcase)
+        when 'lcfirst' then Conv.to_str(args[0]).sub(/./, &:downcase)
+        when 'chr' then Conv.to_num(args[0]).to_i.chr(Encoding::UTF_8)
+        when 'ord' then Conv.to_str(args[0]).codepoints.first || 0
+        when 'quotemeta' then Regexp.escape(Conv.to_str(args[0]))
+        when 'index' then Conv.to_str(args[0]).index(Conv.to_str(args[1]), args[2] && Conv.to_num(args[2]).to_i) || -1
+        when 'rindex' then Conv.to_str(args[0]).rindex(Conv.to_str(args[1]), args[2] && Conv.to_num(args[2]).to_i) || -1
+        when 'substr' then substring(args)
+        when 'join' then list_values(env).drop(1).map { |value| Conv.to_str(value) }.join(Conv.to_str(args[0]))
+        when 'sprintf' then Sprintf.format(Conv.to_str(args[0]), list_values(env).drop(1))
+        when 'reverse' then reverse(env, context)
+        when 'defined' then args[0].nil? ? '' : 1
+        when 'scalar' then @arguments.first&.run(env, :scalar)
+        when 'wantarray' then { list: 1, scalar: '', void: nil }.fetch(env.want)
+        when 'abs' then Conv.to_num(args[0]).abs
+        when 'int' then Conv.to_num(args[0]).to_i
+        when 'sqrt' then Math.sqrt(Conv.to_num(args[0]))
+        when 'sin', 'cos', 'exp', 'log' then Math.public_send(@name, Conv.to_num(args[0]))
+        when 'atan2' then Math.atan2(Conv.to_num(args[0]), Conv.to_num(args[1]))
+        when 'hex' then Conv.to_str(args[0]).to_i(16)
+        when 'oct' then Conv.to_str(args[0]).to_i(8)
+        when 'rand' then rand(args[0] ? Conv.to_num(args[0]) : 1.0)
+        when 'srand' then srand(args[0] && Conv.to_num(args[0]).to_i)
+        when 'time' then Time.now.to_i
+        when 'localtime', 'gmtime' then time_parts(args[0], utc: @name == 'gmtime', context:)
+        when 'sleep' then sleep(Conv.to_num(args[0] || 0))
+        when 'pack' then list_values(env).drop(1).pack(Conv.to_str(args[0]))
+        when 'unpack' then Conv.to_str(args[1]).unpack(Conv.to_str(args[0]))
+        when 'keys', 'values' then hash_values(env, @name)
+        when 'pop', 'shift' then array_remove(env, @name)
+        when 'unshift' then array_unshift(env)
+        when 'splice' then array_splice(env, context)
+        when 'chomp', 'chop' then trim(env, @name)
+        when 'open' then open_handle(env, args)
+        when 'close' then handle(env, @arguments.first, args[0])&.close || ''
+        when 'binmode' then binmode(env, args)
+        when 'seek'
+          handle(env, @arguments.first, args[0]).io.seek(Conv.to_num(args[1]), Conv.to_num(args[2]).to_i) && 1
+        when 'tell' then handle(env, @arguments.first, args[0]).io.tell
+        when 'fileno' then handle(env, @arguments.first, args[0]).io.fileno
+        when 'eof' then handle(env, @arguments.first, args[0]).io.eof? ? 1 : ''
+        when 'mkdir', 'rmdir', 'unlink', 'truncate' then file_operation(args)
+        when 'rename', 'link', 'symlink' then File.public_send(@name, *args.map { |value| Conv.to_str(value) }) && 1
+        when 'readlink' then File.readlink(Conv.to_str(args[0]))
+        when 'system' then system(*list_values(env).map { |value| Conv.to_str(value) }) ? 1 : ''
+        when 'warn' then env.runtime.stderr.print(list_values(env).map { |value| Conv.to_str(value) }.join) && 1
+        when 'die' then raise PerlError, list_values(env).map { |value| Conv.to_str(value) }.join
+        end
+      rescue SystemCallError, IOError => e
+        env.fetch(:scalar, '!').set(Dualvar.new(e.errno || 0, e.message))
+        ''
+      end
+
+      def scalar_values(env) = @arguments.map { |argument| argument.run(env, :scalar) }
+      def list_values(env) = @arguments.flat_map { |argument| argument.run(env, :list) }.map(&:get)
+
+      def substring(args)
+        string = Conv.to_str(args[0])
+        offset = Conv.to_num(args[1]).to_i
+        length = args[2] && Conv.to_num(args[2]).to_i
+        value = length ? string.slice(offset, length) : string.slice(offset..)
+        return value unless args.length > 3
+
+        string[offset, length] = Conv.to_str(args[3])
+        value
+      end
+
+      def reverse(env, context)
+        values = list_values(env)
+        context == :list ? values.reverse.map { |value| Scalar.new(value) } : Conv.to_str(values.last).reverse
+      end
+
+      def time_parts(value, utc:, context:)
+        time = Time.at(Conv.to_num(value || Time.now.to_i))
+        time = time.utc if utc
+        return time.strftime('%a %b %e %H:%M:%S %Y') unless context == :list
+
+        daylight = time.dst? ? 1 : 0
+        [time.sec, time.min, time.hour, time.day, time.month - 1, time.year - 1900,
+         time.wday, time.yday - 1, daylight]
+      end
+
+      def hash_values(env, name)
+        hash = @arguments.first.lvalue(env, :scalar)
+        raise PerlError, "Type of arg 1 to #{name} must be hash" unless hash.is_a?(PerlHash)
+
+        name == 'keys' ? hash.keys : hash.keys.map { |key| hash.fetch(key) }
+      end
+
+      def array_remove(env, name)
+        array = @arguments.first.lvalue(env, :scalar)
+        cell = name == 'pop' ? array.cells.pop : array.cells.shift
+        cell&.get
+      end
+
+      def array_unshift(env)
+        array = @arguments.first.lvalue(env, :scalar)
+        array.cells.unshift(*@arguments.drop(1).flat_map { |arg| arg.argument_cells(env) }.map(&:copy))
+        array.size
+      end
+
+      def array_splice(env, context)
+        array = @arguments.first.lvalue(env, :scalar)
+        args = scalar_values(env)
+        offset = Conv.to_num(args[1] || 0).to_i
+        length = args[2] ? Conv.to_num(args[2]).to_i : array.size - offset
+        replacement = @arguments.drop(3).flat_map { |arg| arg.argument_cells(env) }.map(&:copy)
+        removed = array.cells.slice!(offset, length) || []
+        array.cells.insert(offset, *replacement)
+        context == :list ? removed : removed.length
+      end
+
+      def trim(env, name)
+        cell = @arguments.first.lvalue(env, :scalar)
+        string = Conv.to_str(cell.get)
+        removed = if name == 'chomp'
+                    string.sub!(/\R\z/, '') ? 1 : 0
+                  else
+                    string.slice!(-1).to_s.length
+                  end
+        cell.set(string)
+        removed
+      end
+
+      def open_handle(env, args)
+        target = @arguments.first
+        mode, path = open_mode(args.drop(1))
+        # rubocop:disable-next Style/FileOpen
+        io = File.open(path, mode)
+        assign_handle(env, target, args[0], IOHandle.new(io))
+        1
+      end
+
+      def open_mode(args)
+        if args.length == 1
+          spec = Conv.to_str(args[0])
+          marker = spec.slice!(/\A(?:\+?[<>]{1,2})/) || '<'
+          return [ruby_mode(marker), spec]
+        end
+        [ruby_mode(Conv.to_str(args[0]).split(':').first), Conv.to_str(args[1])]
+      end
+
+      def ruby_mode(marker)
+        { '<' => 'r', '>' => 'w', '>>' => 'a', '+<' => 'r+', '+>' => 'w+', '+>>' => 'a+' }.fetch(marker, marker)
+      end
+
+      def assign_handle(env, operation, value, io_handle)
+        if operation.respond_to?(:lvalue)
+          operation.lvalue(env, :scalar).set(io_handle)
+        else
+          env.runtime.stash.glob(Conv.to_str(value)).io = io_handle
+        end
+      rescue PerlError
+        env.runtime.stash.glob(Conv.to_str(value)).io = io_handle
+      end
+
+      def handle(env, operation, value)
+        candidate = operation&.run(env, :scalar)
+        return candidate if candidate.is_a?(IOHandle)
+
+        env.runtime.stash.glob(Conv.to_str(value)).io
+      end
+
+      def binmode(env, args)
+        io_handle = handle(env, @arguments.first, args[0])
+        layer = Conv.to_str(args[1] || ':raw')
+        io_handle.io.binmode
+        io_handle.layers << layer
+        1
+      end
+
+      def file_operation(args)
+        case @name
+        when 'mkdir' then Dir.mkdir(Conv.to_str(args[0]), Conv.to_num(args[1] || 0o777).to_i)
+        when 'rmdir' then Dir.rmdir(Conv.to_str(args[0]))
+        when 'unlink' then File.unlink(*args.map { |value| Conv.to_str(value) })
+        when 'truncate' then File.truncate(Conv.to_str(args[0]), Conv.to_num(args[1]).to_i)
+        end
+      end
+    end
+
+    # Perl file-test operators backed by File::Stat predicates.
+    class FileTest < Base
+      def initialize(operator, expression)
+        @operator = operator.delete_prefix('-')
+        @expression = expression
+      end
+
+      def run(env, context)
+        path = Conv.to_str(@expression.run(env, :scalar))
+        result = test(path)
+        context == :list ? [Scalar.new(result)] : result
+      rescue SystemCallError
+        context == :list ? [Scalar.new('')] : ''
+      end
+
+      private
+
+      def test(path)
+        predicates = { 'e' => :exist?, 'f' => :file?, 'd' => :directory?, 'l' => :symlink?, 'r' => :readable?,
+                       'w' => :writable?, 'x' => :executable?, 'z' => :zero?, 'p' => :pipe?, 'S' => :socket? }
+        return File.size(path) if @operator == 's'
+        return File.empty?(path) ? 1 : '' if @operator == 'z'
+        return File.public_send(predicates.fetch(@operator), path) ? 1 : '' if predicates.key?(@operator)
+
+        stat = File.stat(path)
+        return (Time.now - stat.mtime) / 86_400 if @operator == 'M'
+        return (Time.now - stat.atime) / 86_400 if @operator == 'A'
+        return (Time.now - stat.ctime) / 86_400 if @operator == 'C'
+
+        ''
+      end
+    end
+  end
+end

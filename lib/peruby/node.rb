@@ -59,5 +59,9 @@ module Peruby
     define :Group, :expression
     define :Our, :variable, :initializer
     define :Goto, :name
+    define :Readline, :handle
+    define :FileTest, :operator, :expression
+    define :Printf, :handle, :arguments
+    define :Say, :handle, :arguments
   end
 end

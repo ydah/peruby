@@ -92,6 +92,9 @@ module Peruby
       end
 
       def word_type(word)
+        callable = Keywords::NAMED_UNARY.include?(word) || Keywords::LISTOP.include?(word)
+        return :FUNC if callable && remaining.lstrip.start_with?('(')
+
         keyword = Keywords.type(word, @state.expect)
         return keyword if keyword
         return :FILEHANDLE if @indirect_print && word.match?(/\A[A-Z][A-Z0-9_]*\z/)

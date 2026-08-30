@@ -6,7 +6,8 @@ class Peruby::Parser::Grammar
         SCALAR_DEREF ARRAY_DEREF HASH_DEREF CODE_DEREF
         SCALAR_DEREF_OPEN ARRAY_DEREF_OPEN HASH_DEREF_OPEN CODE_DEREF_OPEN
         HASHREF_LBRACE SUBSCRIPT_LBRACE FILEHANDLE
-        PRINT MY OUR LOCAL STATE RETURN IF ELSIF ELSE UNLESS WHILE UNTIL SUB SUB_NAME FOR FOREACH PACKAGE GOTO
+        PRINT PRINTF SAY MY OUR LOCAL STATE RETURN IF ELSIF ELSE UNLESS WHILE UNTIL SUB SUB_NAME FOR FOREACH PACKAGE GOTO
+        READLINE FILETEST
         ASSIGNOP POW REPEAT EQ NE LE GE CMP SEQ SNE SLT SGT SLE SGE SCMP
         ANDAND OROR DORDOR AND OR XOR NOT MATCHOP NOTMATCHOP DOTDOT DOTDOTDOT
         INC DEC REFGEN ARROW
@@ -50,6 +51,8 @@ class Peruby::Parser::Grammar
       | RETURN expr_opt ';' { result = node(:Return, val[1], token: val[0]) }
       | GOTO CODE_VAR ';' { result = node(:Goto, val[1].value, token: val[0]) }
       | PRINT filehandle_opt expr_opt ';' { result = node(:Print, val[1], val[2], token: val[0]) }
+      | PRINTF filehandle_opt expr_opt ';' { result = node(:Printf, val[1], val[2], token: val[0]) }
+      | SAY filehandle_opt expr_opt ';' { result = node(:Say, val[1], val[2], token: val[0]) }
       | SUB SUB_NAME block { result = node(:SubDef, qualify(val[1].value), val[2], token: val[0]) }
       | FOR MY SCALAR_VAR '(' expr ')' block { result = node(:ForEach, variable(:scalar, val[2]), val[4], val[6], token: val[0]) }
       | FOREACH MY SCALAR_VAR '(' expr ')' block { result = node(:ForEach, variable(:scalar, val[2]), val[4], val[6], token: val[0]) }
@@ -135,7 +138,8 @@ class Peruby::Parser::Grammar
       | NOT unary { result = node(:Unary, :not, val[1], token: val[0]) }
       | '~' unary { result = node(:Unary, :bit_not, val[1], token: val[0]) }
       | REFGEN unary { result = node(:Unary, :reference, val[1], token: val[0]) }
-      | NAMED_UNARY unary { result = node(:Call, val[0].value, [val[1]], token: val[0]) }
+      | NAMED_UNARY unary { result = node(:Call, val[0].value, list_items(val[1]), token: val[0]) }
+      | FILETEST unary { result = node(:FileTest, val[0].value, val[1], token: val[0]) }
 
     postfix
       : term
@@ -159,6 +163,7 @@ class Peruby::Parser::Grammar
       | QR { result = node(:Regexp, val[0].value, token: val[0]) }
       | SUBST { result = node(:Substitute, val[0].value, token: val[0]) }
       | TRANS { result = node(:Transliterate, val[0].value, token: val[0]) }
+      | READLINE { result = node(:Readline, val[0].value, token: val[0]) }
       | BAREWORD { result = node(:Literal, val[0].value, token: val[0]) }
       | PACKAGE_NAME { result = node(:Literal, val[0].value, token: val[0]) }
       | variable
@@ -171,6 +176,14 @@ class Peruby::Parser::Grammar
       | HASHREF_LBRACE expr_opt RBRACE { result = node(:HashLiteral, list_items(val[1]), token: val[0]) }
       | FUNC '(' expr_opt ')' { result = node(:Call, val[0].value, list_items(val[2]), token: val[0]) }
       | SUB block { result = node(:AnonSub, val[1], token: val[0]) }
+      | LISTOP '(' MY SCALAR_VAR ',' expr ')' {
+          declaration = node(:My, variable(:scalar, val[3]), nil, token: val[2])
+          result = node(:Call, val[0].value, [declaration, *list_items(val[5])], token: val[0])
+        }
+      | FUNC '(' MY SCALAR_VAR ',' expr ')' {
+          declaration = node(:My, variable(:scalar, val[3]), nil, token: val[2])
+          result = node(:Call, val[0].value, [declaration, *list_items(val[5])], token: val[0])
+        }
 
     variable
       : SCALAR_VAR { result = variable(:scalar, val[0]) }

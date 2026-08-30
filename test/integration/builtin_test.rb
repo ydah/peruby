@@ -1,0 +1,30 @@
+# frozen_string_literal: true
+
+require 'test_helper'
+
+class BuiltinIntegrationTest < Minitest::Test
+  def output(source)
+    stdout = StringIO.new
+    Peruby::CompileUnit.new(runtime: Peruby::Runtime.new(stdout:)).run(source)
+    stdout.string
+  end
+
+  def test_string_and_format_builtins
+    source = 'printf "%s:%d:%s:%s", uc("ab"), length("xyz"), substr("abcd",1,2), join("-",1,2,3);'
+
+    assert_equal 'AB:3:bc:1-2-3', output(source)
+    assert_equal "hello\n", output('say "hello";')
+  end
+
+  def test_array_hash_and_context_builtins
+    source = '$,=":"; my @a=(1,2,3); print pop(@a),shift(@a),unshift(@a,8),reverse(@a);'
+
+    assert_equal '3:1:2:2:8', output(source)
+    assert_equal 'a:1:b:2', output('$,=":"; my %h=(a,1,b,2); print %h;')
+  end
+
+  def test_numeric_and_pack_builtins
+    assert_equal '3:4:255:8', output('print int(3.9),":",sqrt(16),":",hex("ff"),":",oct("10");')
+    assert_equal '4142', output('print unpack("H*",pack("A2","AB"));')
+  end
+end

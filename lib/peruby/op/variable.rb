@@ -159,6 +159,10 @@ module Peruby
         declaration_value(target)
       end
 
+      def lvalue(env, _context)
+        env.fetch(@sigil, @name)
+      end
+
       private
 
       def assign(target, values)

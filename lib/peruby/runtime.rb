@@ -9,7 +9,7 @@ module Peruby
   class Runtime
     attr_reader :stash, :stdout, :stderr, :match_state, :mro
 
-    def initialize(stdout: $stdout, stderr: $stderr, refcount: false)
+    def initialize(stdin: $stdin, stdout: $stdout, stderr: $stderr, refcount: false)
       @stash = Stash.new
       @stdout = stdout
       @stderr = stderr
@@ -21,14 +21,22 @@ module Peruby
       @stash.glob('"').scalar.set(' ')
       @stash.glob(',').scalar.set(nil)
       @stash.glob('\\').scalar.set(nil)
+      @stash.glob('/').scalar.set("\n")
+      @stash.glob('STDIN').io = IOHandle.new(stdin)
+      @stash.glob('STDOUT').io = IOHandle.new(stdout)
+      @stash.glob('STDERR').io = IOHandle.new(stderr)
     end
 
     def env
       Env.new(self)
     end
 
-    def output(handle)
-      handle == 'STDERR' ? @stderr : @stdout
+    def output(handle, env = nil)
+      if env && handle
+        lexical = env.fetch(:scalar, handle).get
+        return lexical.io if lexical.is_a?(IOHandle)
+      end
+      @stash.glob(handle || 'STDOUT').io&.io || (handle == 'STDERR' ? @stderr : @stdout)
     end
 
     def match!(match, subject)

@@ -13,8 +13,79 @@ module Peruby
         values = @arguments ? @arguments.run(env, :list) : [env.fetch(:scalar, '_')]
         separator = Conv.to_str(env.fetch(:scalar, ',').get)
         ending = Conv.to_str(env.fetch(:scalar, '\\').get)
-        env.runtime.output(@handle).print(values.map { |cell| Conv.to_str(cell.get) }.join(separator), ending)
+        env.runtime.output(@handle, env).print(values.map { |cell| Conv.to_str(cell.get) }.join(separator), ending)
         context == :list ? [Scalar.new(1)] : 1
+      end
+    end
+
+    # Formatted output using the Perl sprintf compatibility layer.
+    class Printf < Base
+      def initialize(handle, arguments)
+        @handle = handle
+        @arguments = arguments
+      end
+
+      def run(env, context)
+        values = @arguments&.run(env, :list) || []
+        format = Conv.to_str(values.shift&.get)
+        env.runtime.output(@handle, env).print(Sprintf.format(format, values.map(&:get)))
+        context == :list ? [Scalar.new(1)] : 1
+      end
+    end
+
+    # print with an implicit trailing newline.
+    class Say < Base
+      def initialize(handle, arguments)
+        @handle = handle
+        @arguments = arguments
+      end
+
+      def run(env, context)
+        values = @arguments ? @arguments.run(env, :list) : [env.fetch(:scalar, '_')]
+        env.runtime.output(@handle, env).puts(values.map { |cell| Conv.to_str(cell.get) }.join)
+        context == :list ? [Scalar.new(1)] : 1
+      end
+    end
+
+    # Diamond/readline operation in scalar or list context.
+    class Readline < Base
+      def initialize(handle)
+        @handle = handle
+      end
+
+      def run(env, context)
+        handle = resolve(env)
+        separator = env.fetch(:scalar, '/').get
+        if context == :list
+          values = []
+          loop do
+            record = handle.read_record(separator)
+            break unless record
+
+            values << Scalar.new(record)
+          end
+          return values
+        end
+
+        value = handle.read_record(separator)
+        env.runtime.stash.glob('.').scalar.set(handle.lineno)
+        value
+      end
+
+      private
+
+      def resolve(env)
+        return env.runtime.stash.glob('STDIN').io if @handle.nil? || @handle.empty?
+
+        if @handle.start_with?('$')
+          value = env.fetch(:scalar, @handle.delete_prefix('$')).get
+          return value if value.is_a?(IOHandle)
+          return value.target.io if value.is_a?(Ref) && value.target.is_a?(Glob)
+        end
+        lexical = env.fetch(:scalar, @handle).get
+        return lexical if lexical.is_a?(IOHandle)
+
+        env.runtime.stash.glob(@handle).io || raise(PerlError, "readline() on closed filehandle #{@handle}")
       end
     end
   end

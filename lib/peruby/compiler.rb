@@ -11,6 +11,7 @@ require_relative 'op/call'
 require_relative 'op/loop'
 require_relative 'op/element'
 require_relative 'op/regexp'
+require_relative 'op/builtin'
 
 module Peruby
   # Converts immutable syntax nodes into executable operation trees.
@@ -48,6 +49,8 @@ module Peruby
     def compile_bind(node) = Op::Bind.new(compile(node.subject), compile(node.pattern), node.negated)
     def compile_substitute(node) = Op::Substitute.new(node.quote)
     def compile_transliterate(node) = Op::Transliterate.new(node.quote)
+    def compile_readline(node) = Op::Readline.new(node.handle)
+    def compile_file_test(node) = Op::FileTest.new(node.operator, compile(node.expression))
 
     def compile_my(node)
       initializer = node.initializer && compile(node.initializer)
@@ -71,6 +74,8 @@ module Peruby
 
     def compile_while(node) = Op::While.new(compile(node.condition), compile(node.body), node.until_loop)
     def compile_print(node) = Op::Print.new(node.handle, node.arguments && compile(node.arguments))
+    def compile_printf(node) = Op::Printf.new(node.handle, node.arguments && compile(node.arguments))
+    def compile_say(node) = Op::Say.new(node.handle, node.arguments && compile(node.arguments))
     def compile_sub_def(node) = Op::SubDef.new(node.name, compile(node.body))
     def compile_anon_sub(node) = Op::AnonSub.new(compile(node.body))
 
@@ -85,6 +90,7 @@ module Peruby
       return Op::Delete.new(compile(node.arguments.first)) if node.name == 'delete'
       return Op::Bless.new(node.arguments.map { |item| compile(item) }) if node.name == 'bless'
       return Op::Undef.new(compile(node.arguments.first)) if node.name == 'undef'
+      return Op::Builtin.new(node.name, node.arguments.map { |item| compile(item) }) if Op::Builtin.supports?(node.name)
 
       Op::Call.new(node.name, Op::List.new(node.arguments.map { |item| compile(item) }))
     end
