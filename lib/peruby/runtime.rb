@@ -137,7 +137,11 @@ module Peruby
     def warning(category, message)
       return unless warning_enabled?(category)
 
-      formatted = error_message(message)
+      emit_warning(message)
+    end
+
+    def emit_warning(message, file: @current_file, line: 1)
+      formatted = error_message(message, file:, line:)
       handler = @stash.glob('SIG').hash.fetch('__WARN__')
       handler = handler.target if handler.is_a?(Ref) && handler.kind == 'CODE'
       return call(handler, [Scalar.new(formatted)], :void) if handler.is_a?(Code)

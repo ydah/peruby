@@ -124,6 +124,20 @@ class EvaluatorTest < Minitest::Test
     assert_empty stderr.string
   end
 
+  def test_once_warning_counts_package_symbols_at_compile_time
+    stderr = StringIO.new
+    runtime = Peruby::Runtime.new(stdout: StringIO.new, stderr:)
+
+    Peruby::CompileUnit.new(runtime:).run('use warnings; $lonely=1; $twice=1; print $twice;')
+    assert_match(/Name "main::lonely" used only once: possible typo at -e line 1/, stderr.string)
+    refute_match(/main::twice/, stderr.string)
+
+    stderr.truncate(0)
+    stderr.rewind
+    Peruby::CompileUnit.new(runtime:).run('use warnings; no warnings qw(once); $quiet=1;')
+    assert_empty stderr.string
+  end
+
   def test_subroutine_prototypes_validate_arity
     assert_equal '3', execute('sub add($$) { return $_[0]+$_[1]; } print add(1,2);')
     assert_raises(Peruby::PerlError) { execute('sub add($$) { 1; } add(1);') }
