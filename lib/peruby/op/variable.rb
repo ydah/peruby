@@ -79,6 +79,16 @@ module Peruby
 
       def aggregate_assignment? = %i[array hash].include?(@sigil)
 
+      def localize(env, stack)
+        value = lookup(env)
+        return stack.localize_scalar(value) if @sigil == :scalar
+        return stack.localize_array_value(value) if @sigil == :array
+        return stack.localize_hash_value(value) if @sigil == :hash
+        return stack.localize_entire_glob(value) if @sigil == :glob
+
+        raise PerlError, "Can't localize #{@sigil} variable"
+      end
+
       def assign_values(env, values)
         target = lookup(env)
         if @sigil == :array
@@ -184,9 +194,16 @@ module Peruby
 
       def referenced_target(env)
         value = env.fetch(:scalar, @name).get
-        raise PerlError, 'Not a reference' unless value.is_a?(Ref)
+        return value.target if value.is_a?(Ref)
+        return symbolic_target(env, value) if value.is_a?(String)
 
-        value.target
+        raise PerlError, 'Not a reference'
+      end
+
+      def symbolic_target(env, name)
+        raise PerlError, "Can't use string (#{name}) as a reference while strict refs in use" if env.strict_refs?
+
+        env.fetch(@kind, name)
       end
     end
 
@@ -229,9 +246,15 @@ module Peruby
         expected = { scalar: Scalar, array: PerlArray, hash: PerlHash, code: Code }.fetch(@kind)
         cell.set(Ref.new(expected.new)) if cell.get.nil? && %i[array hash].include?(@kind)
         value = cell.get
-        raise PerlError, 'Not a reference' unless value.is_a?(Ref) && value.target.is_a?(expected)
+        target = value.target if value.is_a?(Ref)
+        if value.is_a?(String)
+          raise PerlError, "Can't use string (#{value}) as a reference while strict refs in use" if env.strict_refs?
 
-        value.target
+          target = env.fetch(@kind, value)
+        end
+        raise PerlError, 'Not a reference' unless target.is_a?(expected)
+
+        target
       end
     end
 
@@ -422,6 +445,7 @@ module Peruby
 
       def run(env, context)
         target = env.fetch(@sigil, @name)
+        bind_alias(env, target)
         return target.get unless @initializer
 
         values = @initializer.run(env, @sigil == :scalar ? :scalar : :list)
@@ -434,6 +458,28 @@ module Peruby
           values.each_slice(2) { |key, value| target.slot(Conv.to_str(key&.get)).set(value&.get) }
         end
         context == :list && target.respond_to?(:list) ? target.list : values
+      end
+
+      private
+
+      def bind_alias(env, target)
+        name = @name.rpartition('::').last
+        env.bind(@sigil, name, target) unless name == @name
+      end
+    end
+
+    # Dynamically localizes a package variable or aggregate element.
+    class Local < Base
+      def initialize(target, assignment)
+        @target = target
+        @assignment = assignment
+      end
+
+      def run(env, context)
+        @target.localize(env, env.runtime.local_stack)
+        return @assignment.run(env, context) if @assignment
+
+        nil
       end
     end
   end

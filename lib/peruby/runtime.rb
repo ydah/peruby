@@ -8,6 +8,7 @@ module Peruby
   # Process-wide interpreter state.
   class Runtime # rubocop:disable Metrics/ClassLength
     attr_reader :stash, :stdout, :stderr, :match_state, :mro, :module_loader, :test_builder, :current_file,
+                :local_stack,
                 :file_stat_path, :last_input_handle
 
     # rubocop:disable-next Metrics/AbcSize, Metrics/MethodLength
@@ -16,6 +17,7 @@ module Peruby
       @stdout = stdout
       @stderr = stderr
       @match_state = MatchState.new
+      @local_stack = LocalStack.new
       @mro = MRO.new(@stash)
       @refcount = refcount
       @objects = {}.compare_by_identity
@@ -129,15 +131,17 @@ module Peruby
 
       validate_prototype(code, arguments.length)
       with_match_scope do
-        loop do
-          env = code.environment.fork(want: context, package: code.package, state_owner: code)
-          env.bind(:array, '_', PerlArray.new(arguments))
-          result = code.body.run_subroutine(env, context)
-          if result.is_a?(GotoRequest)
-            code = result.code
-            next
+        @local_stack.within do
+          loop do
+            env = code.environment.fork(want: context, package: code.package, state_owner: code)
+            env.bind(:array, '_', PerlArray.new(arguments))
+            result = code.body.run_subroutine(env, context)
+            if result.is_a?(GotoRequest)
+              code = result.code
+              next
+            end
+            return context == :list ? Array(result).map(&:copy) : result
           end
-          return context == :list ? Array(result).map(&:copy) : result
         end
       end
     end
@@ -145,14 +149,16 @@ module Peruby
     def call_compiled(code, arguments, context)
       validate_prototype(code, arguments.length) if code.prototype
       previous_match = @match_state
-      loop do
-        env = code.environment.call_frame(arguments, want: context, package: code.package, state_owner: code)
-        result = code.body.run_subroutine(env, context)
-        if result.is_a?(GotoRequest)
-          code = result.code
-          next
+      @local_stack.within do
+        loop do
+          env = code.environment.call_frame(arguments, want: context, package: code.package, state_owner: code)
+          result = code.body.run_subroutine(env, context)
+          if result.is_a?(GotoRequest)
+            code = result.code
+            next
+          end
+          return context == :list ? Array(result).map(&:copy) : result
         end
-        return context == :list ? Array(result).map(&:copy) : result
       end
     ensure
       @match_state = previous_match

@@ -83,6 +83,19 @@ module Peruby
         keys(env).map { |key| container.delete(key) }
       end
 
+      def localize(env, stack)
+        raise PerlError, "Can't localize slice" if @slice
+
+        container = aggregate(env)
+        key = @key.run(env, :scalar)
+        key = key.get if key.respond_to?(:get)
+        if @kind == :array
+          stack.localize_array(container, Conv.to_num(key).to_i)
+        else
+          stack.localize_hash(container, Conv.to_str(key))
+        end
+      end
+
       private
 
       def aggregate_callable

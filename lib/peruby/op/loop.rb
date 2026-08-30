@@ -2,6 +2,42 @@
 
 module Peruby
   module Op
+    # Non-local loop control, optionally targeting a label.
+    class LoopJump < Base
+      def initialize(kind, label)
+        @kind = kind
+        @label = label
+      end
+
+      def run(_env, _context) = raise LoopControl.new(@kind, @label)
+    end
+
+    # C-style for loop.
+    class CFor < Base
+      include LoopExecution
+
+      def initialize(initializer, condition, step, body, continuation, label) # rubocop:disable Metrics/ParameterLists
+        @initializer = initializer
+        @condition = condition
+        @step = step
+        @body = body
+        @continue = continuation
+        @label = label
+      end
+
+      def run(env, _context)
+        env.with_scope do
+          @initializer&.run(env, :void)
+          while @condition.nil? || Conv.truthy?(@condition.run(env, :scalar))
+            break unless run_iteration?(env)
+
+            @step&.run(env, :void)
+          end
+        end
+        nil
+      end
+    end
+
     # Stable Perl sort with optional block or named comparator.
     class Sort < Base
       def initialize(comparator, list, package)
@@ -47,19 +83,25 @@ module Peruby
 
     # Foreach loop with a fresh aliased lexical scalar each iteration.
     class ForEach < Base
-      def initialize(sigil, name, list, body)
+      include LoopExecution
+
+      def initialize(sigil, name, list, body, continuation = nil, label = nil) # rubocop:disable Metrics/ParameterLists
         @sigil = sigil
         @name = name
         @list = list
         @body = body
+        @continue = continuation
+        @label = label
       end
 
       def run(env, _context)
         @list.run(env, :list).each do |cell|
+          keep_going = true
           env.with_scope do
             env.bind(@sigil, @name, cell)
-            @body.run(env, :void)
+            keep_going = run_iteration?(env)
           end
+          break unless keep_going
         end
         nil
       end

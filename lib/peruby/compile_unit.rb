@@ -25,7 +25,7 @@ module Peruby
       @runtime.with_file(@file) do
         operation = compile(source)
         @runtime.run_phase(:init)
-        operation.run(@runtime.env, context)
+        @runtime.local_stack.within { operation.run(@runtime.env, context) }
       end
     end
 

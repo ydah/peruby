@@ -8,6 +8,7 @@ class Peruby::Parser::Grammar
         SCALAR_DEREF_OPEN ARRAY_DEREF_OPEN HASH_DEREF_OPEN CODE_DEREF_OPEN
         HASHREF_LBRACE SUBSCRIPT_LBRACE FILEHANDLE
         PRINT PRINTF SAY MY OUR LOCAL STATE RETURN IF ELSIF ELSE UNLESS WHILE UNTIL SUB SUB_NAME FOR FOREACH PACKAGE GOTO
+        LAST NEXT REDO CONTINUE DO
         READLINE FILETEST
         SORT MAP GREP FATCOMMA
         POSTFIX
@@ -57,7 +58,13 @@ class Peruby::Parser::Grammar
       | MY variable initializer_opt ';' { result = node(:My, val[1], val[2], token: val[0]) }
       | STATE variable initializer_opt ';' { result = node(:State, val[1], val[2], token: val[0]) }
       | OUR variable initializer_opt ';' { result = node(:Our, package_variable(val[1]), val[2], token: val[0]) }
-      | PACKAGE package_name ';' { @package = val[1]; result = node(:Nop, token: val[0]) }
+      | LOCAL postfix initializer_opt ';' { result = node(:Local, val[1], val[2], token: val[0]) }
+      | PACKAGE package_name ';' { @package = val[1]; result = node(:Package, val[1], token: val[0]) }
+      | package_block_start stmtseq RBRACE {
+          @package = val[0][1]
+          body = node(:Block, val[1], token: val[0][0])
+          result = node(:PackageBlock, val[0][2], body, token: val[0][0])
+        }
       | USE package_name use_args ';' {
           register_module_imports(val[1], val[2])
           register_mro(val[1], val[2])
@@ -95,6 +102,9 @@ class Peruby::Parser::Grammar
       | END block { phase(:end, val[1], val[0]); result = node(:Nop, token: val[0]) }
       | RETURN expr_opt ';' { result = node(:Return, val[1], token: val[0]) }
       | GOTO CODE_VAR ';' { result = node(:Goto, val[1].value, token: val[0]) }
+      | loop_jump ';' { result = val[0] }
+      | loop_jump IF expr ';' { result = node(:ModifierCondition, val[0], val[2], :if, token: token_of(val[0])) }
+      | loop_jump UNLESS expr ';' { result = node(:ModifierCondition, val[0], val[2], :unless, token: token_of(val[0])) }
       | PRINT filehandle_opt expr_opt ';' { result = node(:Print, val[1], val[2], token: val[0]) }
       | PRINTF filehandle_opt expr_opt ';' { result = node(:Printf, val[1], val[2], token: val[0]) }
       | SAY filehandle_opt expr_opt ';' { result = node(:Say, val[1], val[2], token: val[0]) }
@@ -102,11 +112,20 @@ class Peruby::Parser::Grammar
           @known_subs[val[1].value] = val[2]&.start_with?('&') ? :listop : val[2]
           result = node(:SubDef, qualify(val[1].value), val[2], val[3], token: val[0])
         }
-      | FOR MY SCALAR_VAR '(' expr ')' block { result = node(:ForEach, variable(:scalar, val[2]), val[4], val[6], token: val[0]) }
-      | FOREACH MY SCALAR_VAR '(' expr ')' block { result = node(:ForEach, variable(:scalar, val[2]), val[4], val[6], token: val[0]) }
+      | SUB SUB_NAME prototype_opt ';' {
+          @known_subs[val[1].value] = val[2]&.start_with?('&') ? :listop : val[2]
+          result = node(:Nop, token: val[0])
+        }
       | MY '(' expr ')' initializer_opt ';' { result = node(:My, ensure_list(val[2]), val[4], token: val[0]) }
+      | expr IF expr ';' { result = node(:ModifierCondition, val[0], val[2], :if, token: token_of(val[0])) }
+      | expr UNLESS expr ';' { result = node(:ModifierCondition, val[0], val[2], :unless, token: token_of(val[0])) }
+      | expr WHILE expr ';' { result = node(:ModifierCondition, val[0], val[2], :while, token: token_of(val[0])) }
+      | expr UNTIL expr ';' { result = node(:ModifierCondition, val[0], val[2], :until, token: token_of(val[0])) }
+      | BAREWORD ':' while_statement { result = val[2].with(label: val[0].value) }
+      | BAREWORD ':' for_statement { result = val[2].with(label: val[0].value) }
       | if_statement
       | while_statement
+      | for_statement
       | block
 
     initializer_opt
@@ -123,14 +142,70 @@ class Peruby::Parser::Grammar
       | ELSIF '(' expr ')' block else_opt { result = node(:If, val[2], val[4], val[5], token: val[0]) }
 
     while_statement
-      : WHILE '(' expr ')' block { result = node(:While, val[2], val[4], false, token: val[0]) }
-      | UNTIL '(' expr ')' block { result = node(:While, val[2], val[4], true, token: val[0]) }
+      : WHILE '(' expr ')' block continue_opt { result = node(:While, val[2], val[4], false, val[5], nil, token: val[0]) }
+      | UNTIL '(' expr ')' block continue_opt { result = node(:While, val[2], val[4], true, val[5], nil, token: val[0]) }
+
+    for_statement
+      : FOR MY SCALAR_VAR '(' expr ')' block continue_opt {
+          result = node(:ForEach, variable(:scalar, val[2]), val[4], val[6], val[7], nil, true, token: val[0])
+        }
+      | FOREACH MY SCALAR_VAR '(' expr ')' block continue_opt {
+          result = node(:ForEach, variable(:scalar, val[2]), val[4], val[6], val[7], nil, true, token: val[0])
+        }
+      | FOR SCALAR_VAR '(' expr ')' block continue_opt {
+          result = node(:ForEach, variable(:scalar, val[1]), val[3], val[5], val[6], nil, false, token: val[0])
+        }
+      | FOREACH SCALAR_VAR '(' expr ')' block continue_opt {
+          result = node(:ForEach, variable(:scalar, val[1]), val[3], val[5], val[6], nil, false, token: val[0])
+        }
+      | FOR '(' expr ')' block continue_opt {
+          result = node(:ForEach, node(:Variable, :scalar, '_', token: val[0]), val[2], val[4], val[5], nil, false,
+                        token: val[0])
+        }
+      | FOREACH '(' expr ')' block continue_opt {
+          result = node(:ForEach, node(:Variable, :scalar, '_', token: val[0]), val[2], val[4], val[5], nil, false,
+                        token: val[0])
+        }
+      | FOR '(' for_initializer ';' expr_opt ';' expr_opt ')' block continue_opt {
+          result = node(:CFor, val[2], val[4], val[6], val[8], val[9], nil, token: val[0])
+        }
+
+    for_initializer
+      : /* empty */ { result = nil }
+      | expr
+      | MY variable initializer_opt { result = node(:My, val[1], val[2], token: val[0]) }
+
+    continue_opt
+      : /* empty */ { result = nil }
+      | CONTINUE block { result = val[1] }
+
+    loop_jump
+      : LAST label_opt { result = node(:LoopJump, :last, val[1], token: val[0]) }
+      | NEXT label_opt { result = node(:LoopJump, :next, val[1], token: val[0]) }
+      | REDO label_opt { result = node(:LoopJump, :redo, val[1], token: val[0]) }
+
+    label_opt
+      : /* empty */ { result = nil }
+      | BAREWORD { result = val[0].value }
+
+    block_start
+      : LBRACE { result = [val[0], @package] }
+
+    package_block_start
+      : PACKAGE package_name LBRACE { result = [val[2], @package, val[1]]; @package = val[1] }
 
     block
-      : LBRACE stmtseq RBRACE { result = node(:Block, val[1], token: val[0]) }
-      | LBRACE stmtseq expr RBRACE { result = node(:Block, val[1] << val[2], token: val[0]) }
-      | LBRACE stmtseq RETURN expr RBRACE {
-          result = node(:Block, val[1] << node(:Return, val[3], token: val[2]), token: val[0])
+      : block_start stmtseq RBRACE {
+          @package = val[0][1]
+          result = node(:Block, val[1], token: val[0][0])
+        }
+      | block_start stmtseq expr RBRACE {
+          @package = val[0][1]
+          result = node(:Block, val[1] << val[2], token: val[0][0])
+        }
+      | block_start stmtseq RETURN expr RBRACE {
+          @package = val[0][1]
+          result = node(:Block, val[1] << node(:Return, val[3], token: val[2]), token: val[0][0])
         }
 
     expr_opt
@@ -196,6 +271,7 @@ class Peruby::Parser::Grammar
       | REQUIRE unary { result = node(:Require, val[1], token: val[0]) }
       | EVAL block { result = node(:Eval, val[1], false, token: val[0]) }
       | EVAL unary { result = node(:Eval, val[1], true, token: val[0]) }
+      | DO block { result = val[1] }
 
     postfix
       : term
@@ -212,6 +288,8 @@ class Peruby::Parser::Grammar
       | postfix DEC { result = node(:Postfix, :decrement, val[0], token: val[1]) }
       | postfix ARROW BAREWORD { result = node(:MethodCall, val[0], val[2].value, [], token: token_of(val[0])) }
       | postfix ARROW PACKAGE_NAME { result = node(:MethodCall, val[0], val[2].value, [], token: token_of(val[0])) }
+      | postfix ARROW ARRAY_VAR { result = postfix_dereference(val[0], val[2], :array) }
+      | postfix ARROW HASH_VAR { result = postfix_dereference(val[0], val[2], :hash) }
 
     term
       : NUMBER { result = node(:Literal, val[0].value, token: val[0]) }
@@ -392,6 +470,12 @@ end
 
 def variable(sigil, token)
   node(:Variable, sigil, token.value, token:)
+end
+
+def postfix_dereference(expression, token, kind)
+  raise CompileError, "syntax error at #{token.file} line #{token.line}, near #{token.value.inspect}" unless token.value == '*'
+
+  node(:DereferenceExpr, kind, expression, token: token_of(expression))
 end
 
 def binary(operator, values)

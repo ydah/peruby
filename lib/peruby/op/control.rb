@@ -2,6 +2,25 @@
 
 module Peruby
   module Op
+    # Shared label-aware last/next/redo handling.
+    module LoopExecution
+      private
+
+      def run_iteration?(env, body = @body)
+        loop do
+          body.run(env, :void)
+          break
+        rescue LoopControl => e
+          raise unless e.label.nil? || e.label == @label
+
+          return false if e.kind == :last
+          break if e.kind == :next
+        end
+        @continue&.run(env, :void)
+        true
+      end
+    end
+
     # Ordered statement execution, optionally in a lexical scope.
     class Sequence < Base
       def initialize(operations, scoped: false)
@@ -108,12 +127,37 @@ module Peruby
       end
     end
 
+    # Changes the package used for unqualified global names.
+    class PackageSwitch < Base
+      def initialize(name) = @name = name
+      def run(env, _context) = env.package = @name
+    end
+
+    # Temporarily changes the current package for one lexical block.
+    class PackageBlock < Base
+      def initialize(name, body)
+        @name = name
+        @body = body
+      end
+
+      def run(env, context) = env.with_package(@name) { @body.run(env, context) }
+
+      def to_callable
+        body = @body.to_callable
+        ->(env, context) { env.with_package(@name) { body.call(env, context) } }
+      end
+    end
+
     # While or until loop operation.
     class While < Base
-      def initialize(condition, body, until_loop)
+      include LoopExecution
+
+      def initialize(condition, body, until_loop, continuation = nil, label = nil)
         @condition = condition
         @body = body
         @until_loop = until_loop
+        @continue = continuation
+        @label = label
       end
 
       def run(env, _context)
@@ -121,7 +165,7 @@ module Peruby
           truth = Conv.truthy?(@condition.run(env, :scalar))
           break if @until_loop ? truth : !truth
 
-          @body.run(env, :void)
+          break unless run_iteration?(env)
         end
         nil
       end
@@ -131,16 +175,34 @@ module Peruby
         scalar_condition = @condition.scalar_callable if @condition.respond_to?(:scalar_callable)
         body = @body.to_callable
         void_body = @body.to_void_callable if @body.respond_to?(:to_void_callable)
+        continuation = @continue&.to_callable
         lambda do |env, _context|
           loop do
             value = scalar_condition ? scalar_condition.call(env) : condition.call(env, :scalar)
             truth = Conv.truthy?(value)
             break if @until_loop ? truth : !truth
 
-            void_body ? void_body.call(env) : body.call(env, :void)
+            keep_going = compiled_iteration?(env, body, void_body, continuation)
+            break unless keep_going
           end
           nil
         end
+      end
+
+      private
+
+      def compiled_iteration?(env, body, void_body, continuation)
+        loop do
+          void_body ? void_body.call(env) : body.call(env, :void)
+          break
+        rescue LoopControl => e
+          raise unless e.label.nil? || e.label == @label
+
+          return false if e.kind == :last
+          break if e.kind == :next
+        end
+        continuation&.call(env, :void)
+        true
       end
     end
 

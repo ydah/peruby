@@ -810,8 +810,9 @@ module Peruby
         @package = package
       end
 
-      def run(env, context)
+      def run(env, context) # rubocop:disable Metrics/AbcSize
         imports, version, suppress = options
+        env.configure_strict(imports, disable: @disable) if @module_name == 'strict'
         env.runtime.configure_warnings(imports, disable: @disable) if @module_name == 'warnings'
         configure_inc(env, imports) if @module_name == 'lib' && !@disable
         env.runtime.module_loader.require_module(@module_name) unless @disable

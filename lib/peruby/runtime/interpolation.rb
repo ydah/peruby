@@ -6,6 +6,7 @@ module Peruby
     ESCAPED_DOLLAR = "\u0000DOLLAR\u0000"
     ESCAPED_ARRAY = "\u0000ARRAY\u0000"
     ESCAPED_BACKSLASH = "\u0000BACKSLASH\u0000"
+    NAME = /[A-Za-z_]\w*(?:(?:::|')[A-Za-z_]\w*)*/
     ESCAPES = { 'n' => "\n", 't' => "\t", 'r' => "\r", 'f' => "\f", 'b' => "\b",
                 'a' => "\a", 'e' => "\e", '\\' => '\\', '"' => '"', '$' => '$', '@' => '@' }.freeze
 
@@ -30,7 +31,7 @@ module Peruby
     end
 
     def variable_pattern
-      /([$@])(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*|\d+|[&`'+]))/
+      /([$@])(?:\{(#{NAME.source})\}|(#{NAME.source}|\d+|[&`'+]))/
     end
 
     def escapes(text)
@@ -91,7 +92,7 @@ module Peruby
       return scalar_dereference(source, index, env) if marker == '$' && source[index + 1] == '$'
       return braced_interpolation(source, index, env) if source[index + 1] == '{'
 
-      name = source[(index + 1)..].match(/\A([A-Za-z_]\w*|\d+|[&`'+])/)&.[](1)
+      name = source[(index + 1)..].match(/\A(#{NAME.source}|\d+|[&`'+])/)&.[](1)
       return [nil, nil] unless name
 
       finish = consume_access_chain(source, index + 1 + name.length)
@@ -110,7 +111,7 @@ module Peruby
 
       body = source[(index + 2)...(finish - 1)].strip
       marker = source[index]
-      value = if marker == '$' && body.match?(/\A[A-Za-z_]\w*\z/)
+      value = if marker == '$' && body.match?(/\A#{NAME.source}\z/)
                 env.fetch(:scalar, body).get
               else
                 dereferenced(evaluate(body, env, :scalar), marker)
@@ -119,14 +120,14 @@ module Peruby
     end
 
     def array_last(source, index, env)
-      name = source[(index + 2)..].match(/\A([A-Za-z_]\w*)/)&.[](1)
+      name = source[(index + 2)..].match(/\A(#{NAME.source})/)&.[](1)
       return [nil, nil] unless name
 
       [name.length + 2, (env.fetch(:array, name).size - 1).to_s]
     end
 
     def scalar_dereference(source, index, env)
-      name = source[(index + 2)..].match(/\A([A-Za-z_]\w*)/)&.[](1)
+      name = source[(index + 2)..].match(/\A(#{NAME.source})/)&.[](1)
       return [nil, nil] unless name
 
       [name.length + 2, Conv.to_str(dereferenced(env.fetch(:scalar, name).get, '$'))]

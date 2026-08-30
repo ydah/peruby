@@ -17,7 +17,9 @@ module Peruby
   # Converts immutable syntax nodes into executable operation trees.
   class Compiler
     def compile(node)
-      method = "compile_#{node.class.name.split('::').last.gsub(/([a-z\d])([A-Z])/, '\\1_\\2').downcase}"
+      name = node.class.name.split('::').last.gsub(/([A-Z]+)([A-Z][a-z])/, '\\1_\\2')
+                 .gsub(/([a-z\d])([A-Z])/, '\\1_\\2').downcase
+      method = "compile_#{name}"
       raise CompileError, "Unsupported syntax node #{node.class}" unless respond_to?(method, true)
 
       send(method, node)
@@ -68,6 +70,19 @@ module Peruby
     def compile_file_test(node) = Op::FileTest.new(node.operator, compile(node.expression))
     def compile_postfix(node) = Op::Postfix.new(node.operator, compile(node.expression))
     def compile_modifier_for(node) = Op::ModifierFor.new(compile(node.expression), compile(node.list))
+    def compile_loop_jump(node) = Op::LoopJump.new(node.kind, node.label)
+    def compile_package(node) = Op::PackageSwitch.new(node.name)
+    def compile_package_block(node) = Op::PackageBlock.new(node.name, compile(node.body))
+
+    def compile_modifier_condition(node)
+      condition = compile(node.condition)
+      expression = compile(node.expression)
+      return Op::Conditional.new(condition, expression, nil) if node.kind == :if
+      return Op::Conditional.new(Op::Unary.new(:not, condition), expression, nil) if node.kind == :unless
+
+      Op::While.new(condition, expression, node.kind == :until, nil, nil)
+    end
+
     def compile_map(node) = Op::Map.new(compile(node.body), compile(node.list), node.grep)
 
     def compile_sort(node)
@@ -101,6 +116,12 @@ module Peruby
       Op::GlobalDeclare.new(node.variable.sigil, node.variable.name, initializer)
     end
 
+    def compile_local(node)
+      target = compile(node.target)
+      assignment = node.initializer && Op::Assign.new(:'=', target, compile(node.initializer))
+      Op::Local.new(target, assignment)
+    end
+
     def compile_if(node)
       otherwise = node.else_block && compile(node.else_block)
       Op::Conditional.new(compile(node.condition), compile(node.then_block), otherwise)
@@ -109,7 +130,14 @@ module Peruby
     def compile_while(node)
       condition = compile(node.condition)
       condition = Op::ReadlineCondition.new(condition) if node.condition.is_a?(Node::Readline)
-      Op::While.new(condition, compile(node.body), node.until_loop)
+      continuation = node.continue_block && compile(node.continue_block)
+      Op::While.new(condition, compile(node.body), node.until_loop, continuation, node.label)
+    end
+
+    def compile_c_for(node)
+      Op::CFor.new(node.initializer && compile(node.initializer), node.condition && compile(node.condition),
+                   node.step && compile(node.step), compile(node.body),
+                   node.continue_block && compile(node.continue_block), node.label)
     end
 
     def compile_print(node) = Op::Print.new(node.handle, node.arguments && compile(node.arguments))
@@ -166,7 +194,9 @@ module Peruby
     def compile_goto(node) = Op::Goto.new(node.name)
 
     def compile_for_each(node)
-      Op::ForEach.new(node.variable.sigil, node.variable.name, compile(node.list), compile(node.body))
+      continuation = node.continue_block && compile(node.continue_block)
+      Op::ForEach.new(node.variable.sigil, node.variable.name, compile(node.list), compile(node.body), continuation,
+                      node.label)
     end
 
     def compile_element(node)

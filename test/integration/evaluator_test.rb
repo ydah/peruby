@@ -49,6 +49,68 @@ class EvaluatorTest < Minitest::Test
     assert_equal '55', execute(source)
   end
 
+  def test_all_loop_forms_and_aliases
+    source = <<~PERL
+      use strict;
+      my $sum=0; for(my $i=0;$i<4;$i++){ $sum+=$i; }
+      my @a=(1,2); our $x=9; for $x (@a){$x*=2;} for (@a){$_++;}
+      print "$sum:$x:@a";
+    PERL
+
+    assert_equal '6:9:3 5', execute(source)
+  end
+
+  def test_loop_control_continue_and_labels
+    source = <<~PERL
+      my $i=0; my $out="";
+      OUTER: while($i<3){
+        $i++; my $j=0;
+        while($j<3){$j++; $out.="$i$j"; next OUTER if $j==2;}
+      } continue {$out.="c";}
+      print "$i:$out";
+    PERL
+    assert_equal '3:1112c2122c3132c', execute(source)
+
+    assert_equal '4:4', execute('my $i=0; my $s=0; while($i<4){$i++; redo if $i==2&&$s<3; ' \
+                                'last if $i==4; $s+=$i;} print "$i:$s";')
+    assert_raises(Peruby::CompileError) { execute('last;') }
+    assert_raises(Peruby::CompileError) { execute('while(1){last MISSING;}') }
+  end
+
+  def test_do_block_and_statement_modifiers
+    assert_equal '5:3', execute('my $x=do {2+3}; my $y=0; $y=3 if $x==5; $y=9 unless 1; print "$x:$y";')
+    assert_equal '3', execute('my $i=0; $i++ while $i<3; print $i;')
+  end
+
+  def test_package_switch_blocks_and_our_aliases
+    source = <<~PERL
+      use strict;
+      package Foo { our $x=3; $x+=2; sub value {$x} }
+      package Foo; our $y=7; package Bar; $y++;
+      package main; print "$Foo::x:$Foo::y:",Foo->value,":$Bar::y";
+    PERL
+
+    assert_equal '5:8:5:', execute(source)
+    assert_equal '3::', execute('package Foo; my $x=2; {package Bar; $x=3;} print "$x:$Bar::x:$Foo::x";')
+  end
+
+  def test_local_restores_every_target_and_dynamic_scope
+    source = <<~PERL
+      $x=1; @a=(1); %h=(a=>1); sub value {print $x;}
+      {local $x=2; local $a[0]=3; local $h{a}=4; local $h{new}=5; value();
+       print ":$a[0]:$h{a}:$h{new}:";}
+      value(); print ":$a[0]:$h{a}:",exists $h{new};
+    PERL
+    assert_equal '2:3:4:5:1:1:1:', execute(source)
+
+    assert_equal '1', execute('$x=1; eval {{local $x=2; die "stop";}}; print $x;')
+    assert_equal '1', execute('$x=1; while(1){{local $x=2; last;}} print $x;')
+    assert_equal '3b4:1a2', execute('@a=(1); %h=(a=>2); {local @a=(3); local %h=(b=>4); ' \
+                                    'print @a,%h;} print q{:},@a,%h;')
+    assert_equal '34:12', execute('$x=1; @x=(2); {local *x; $x=3; @x=(4); print $x,@x;} print q{:},$x,@x;')
+    assert_equal 'byax', execute('$_="a"; $/="x"; {local $_="b"; local $/="y"; print $_,$/;} print $_,$/;')
+  end
+
   def test_recursive_subroutine
     source = 'sub fib { my ($n) = @_; return $n < 2 ? $n : fib($n-1) + fib($n-2); } print fib(10);'
 
@@ -100,6 +162,8 @@ class EvaluatorTest < Minitest::Test
     assert_equal 'ok', execute('use strict; { no strict; $x="ok"; print $x; }')
     assert_equal 'word', execute('use strict qw(vars); print word;')
     assert_equal '123', execute('use strict; use vars qw($x @a %h); $x=1; @a=(2); %h=(k=>3); print $x,@a,$h{k};')
+    assert_raises(Peruby::PerlError) { execute('use strict qw(refs); my $x="name"; $$x=1;') }
+    assert_equal '2', execute('use strict qw(refs); {no strict qw(refs); $x="name"; $$x=2;} print $name;')
   end
 
   def test_warning_categories_and_global_warning_switch
@@ -149,6 +213,12 @@ class EvaluatorTest < Minitest::Test
     assert_equal '3', execute('sub scalar_arg($) { print $_[0]; } my @a=(1,2,3); scalar_arg(@a);')
     assert_equal 'ok', execute('my $f=sub () { print "ok"; }; $f->();')
     assert_equal 'ok:2', execute('sub apply(&@) { $_[0]->(); print ":",scalar(@_)-1; } apply { print "ok"; } (1,2);')
+    assert_equal '7', execute('sub later; sub later {7} print later();')
+  end
+
+  def test_postfix_dereference
+    assert_equal '12x3', execute('my $a=[1,2]; my $h={"x"=>3}; print $a->@*,$h->%*;')
+    assert_raises(Peruby::CompileError) { execute('my $a=[]; print $a->@wrong;') }
   end
 
   def test_interpolation_and_heredoc

@@ -5,22 +5,48 @@ module Peruby
   class Env
     attr_reader :runtime, :want, :package, :generation, :state_owner
 
-    def initialize(runtime, scopes: nil, want: :void, package: 'main', state_owner: nil)
+    def initialize(runtime, scopes: nil, want: :void, package: 'main', state_owner: nil, strict: nil) # rubocop:disable Metrics/ParameterLists
       @runtime = runtime
       @scopes = scopes || [{}]
       @want = want
       @package = package
       @state_owner = state_owner
+      @strict = strict || Set.new
       @generation = 0
       @lookup_cache = {}
     end
 
     def with_scope(&)
+      package = @package
+      strict = @strict.dup
       @scopes << {}
-      @runtime.with_match_scope(&)
+      @runtime.local_stack.within { @runtime.with_match_scope(&) }
     ensure
-      invalidate unless @scopes.pop.empty?
+      changed_package = @package != package
+      @package = package
+      @strict = strict
+      invalidate if changed_package || !@scopes.pop.empty?
     end
+
+    def with_package(package)
+      previous = @package
+      self.package = package
+      yield
+    ensure
+      self.package = previous
+    end
+
+    def package=(package)
+      @package = package
+      invalidate
+    end
+
+    def configure_strict(categories, disable: false)
+      categories = %w[refs subs vars] if categories.empty?
+      disable ? @strict.subtract(categories) : @strict.merge(categories)
+    end
+
+    def strict_refs? = @strict.include?('refs')
 
     def declare(sigil, name)
       invalidate
@@ -33,16 +59,18 @@ module Peruby
     end
 
     def fork(want: :void, package: @package, state_owner: nil)
-      self.class.new(@runtime, scopes: @scopes.dup << {}, want:, package:, state_owner:)
+      self.class.new(@runtime, scopes: @scopes.dup << {}, want:, package:, state_owner:, strict: @strict.dup)
     end
 
     def call_frame(arguments, want:, package:, state_owner:)
       arguments_scope = { [:array, '_'].freeze => PerlArray.new(arguments) }
-      self.class.new(@runtime, scopes: @scopes.dup << arguments_scope, want:, package:, state_owner:)
+      self.class.new(@runtime, scopes: @scopes.dup << arguments_scope, want:, package:, state_owner:,
+                               strict: @strict.dup)
     end
 
     def capture
-      self.class.new(@runtime, scopes: @scopes.map(&:dup), want: @want, package: @package, state_owner: @state_owner)
+      self.class.new(@runtime, scopes: @scopes.map(&:dup), want: @want, package: @package, state_owner: @state_owner,
+                               strict: @strict.dup)
     end
 
     def fetch(sigil, name)
@@ -80,6 +108,7 @@ module Peruby
     end
 
     def glob_value(sigil, name)
+      name = "#{@package}::#{name}" if package_variable?(name)
       glob = @runtime.stash.glob(name)
       case sigil
       when :scalar then glob.scalar
@@ -89,6 +118,11 @@ module Peruby
       when :glob then glob
       else raise ArgumentError, "unknown sigil: #{sigil}"
       end
+    end
+
+    def package_variable?(name)
+      !name.include?('::') && !name.include?("'") && !name.match?(/\A(?:\d+|\W|\^.)\z/) &&
+        !%w[_ ARGV ENV INC SIG].include?(name)
     end
   end
 end

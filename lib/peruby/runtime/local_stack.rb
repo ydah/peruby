@@ -31,6 +31,45 @@ module Peruby
       array.replace_cell(index, Scalar.new)
     end
 
+    def localize_scalar(scalar)
+      old = scalar.get
+      @restorers << -> { scalar.set(old) }
+      scalar.set(nil)
+    end
+
+    def localize_array_value(array)
+      old = array.cells.dup
+      @restorers << -> { array.cells.replace(old) }
+      array.cells.clear
+      array
+    end
+
+    def localize_hash_value(hash)
+      old = hash.cells.dup
+      @restorers << -> { hash.cells.replace(old) }
+      hash.cells.clear
+      hash
+    end
+
+    def localize_entire_glob(glob) # rubocop:disable Metrics/AbcSize
+      scalar = glob.scalar
+      array = glob.array
+      hash = glob.hash
+      old = [scalar.get, array.cells.dup, hash.cells.dup, glob.code, glob.io]
+      @restorers << lambda do
+        scalar.set(old[0])
+        array.cells.replace(old[1])
+        hash.cells.replace(old[2])
+        glob.code = old[3]
+        glob.io = old[4]
+      end
+      scalar.set(nil)
+      array.cells.clear
+      hash.cells.clear
+      glob.code = glob.io = nil
+      glob
+    end
+
     def unwind_to(mark)
       @restorers.pop.call while @restorers.size > mark
     end

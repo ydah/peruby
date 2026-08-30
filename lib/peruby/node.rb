@@ -6,7 +6,8 @@ module Peruby
     # Recursive S-expression conversion shared by all immutable nodes.
     module SExpression
       def to_sexp
-        name = self.class.name.split('::').last.gsub(/([a-z\d])([A-Z])/, '\\1_\\2').downcase.to_sym
+        name = self.class.name.split('::').last.gsub(/([A-Z]+)([A-Z][a-z])/, '\\1_\\2')
+                   .gsub(/([a-z\d])([A-Z])/, '\\1_\\2').downcase.to_sym
         values = members.reject { |member| %i[file line].include?(member) }.map { |member| sexp(public_send(member)) }
         [name, *values]
       end
@@ -37,13 +38,18 @@ module Peruby
     define :List, :items
     define :Block, :statements
     define :If, :condition, :then_block, :else_block
-    define :While, :condition, :body, :until_loop
+    define :While, :condition, :body, :until_loop, :continue_block, :label
+    define :CFor, :initializer, :condition, :step, :body, :continue_block, :label
     define :My, :variable, :initializer
     define :State, :variable, :initializer
     define :Return, :expression
     define :SubDef, :name, :prototype, :body
     define :AnonSub, :prototype, :body
-    define :ForEach, :variable, :list, :body
+    define :ForEach, :variable, :list, :body, :continue_block, :label, :declaration
+    define :LoopJump, :kind, :label
+    define :ModifierCondition, :expression, :condition, :kind
+    define :Package, :name
+    define :PackageBlock, :name, :body
     define :Print, :handle, :arguments
     define :Call, :name, :arguments
     define :CodeCall, :receiver, :arguments
@@ -60,6 +66,7 @@ module Peruby
     define :DereferenceExpr, :kind, :expression
     define :Group, :expression
     define :Our, :variable, :initializer
+    define :Local, :target, :initializer
     define :Goto, :name
     define :Readline, :handle
     define :FileTest, :operator, :expression

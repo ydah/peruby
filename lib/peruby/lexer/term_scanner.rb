@@ -82,14 +82,18 @@ module Peruby
         { '$' => :SCALAR_DEREF, '@' => :ARRAY_DEREF, '%' => :HASH_DEREF, '&' => :CODE_DEREF }.fetch(sigil)
       end
 
-      def scan_word
+      def scan_word # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
         word = remaining.match(/\A[A-Za-z_]\w*(?:::\w+)*(?:::)?/)&.[](0)
         return unless word
         return scan_quote_operator(word) if quote_operator?(word)
 
         advance(word)
         sub_name = @sub_name_pending
-        type = if @module_name_pending && word != 'constant'
+        package_name = @package_name_pending
+        type = if package_name
+                 @package_name_pending = false
+                 :PACKAGE_NAME
+               elsif @module_name_pending && word != 'constant'
                  @module_name_pending = false
                  :PACKAGE_NAME
                else
@@ -97,6 +101,7 @@ module Peruby
                  sub_name ? :SUB_NAME : word_type(word)
                end
         @module_name_pending = true if %i[USE NO].include?(type)
+        @package_name_pending = true if type == :PACKAGE
         expression = scan_map_expression(type)
         return expression if expression
 
@@ -108,6 +113,7 @@ module Peruby
         end
         @after_arrow = false
         transition_word(type)
+        @state.block! if package_name && remaining.lstrip.start_with?('{')
         [type, word]
       end
 
@@ -197,7 +203,7 @@ module Peruby
           @sub_name_pending = true
           return @state.block!
         end
-        return @state.block! if %i[SUB_NAME ELSE DO BEGIN CHECK INIT END].include?(type)
+        return @state.block! if %i[SUB_NAME ELSE DO BEGIN CHECK INIT END CONTINUE].include?(type)
         return remaining.lstrip.start_with?('{') ? @state.block! : @state.operator! if type == :EVAL
 
         if %i[MAP GREP SORT].include?(type)

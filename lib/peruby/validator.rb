@@ -16,6 +16,7 @@ module Peruby
     def initialize(runtime = nil)
       @runtime = runtime
       @package_uses = Hash.new { |uses, key| uses[key] = [] }
+      @loop_labels = []
     end
 
     def validate(node)
@@ -31,7 +32,9 @@ module Peruby
       return node.each { |item| visit(item, state) } if node.is_a?(Array)
       return unless node.class.name.start_with?('Peruby::Node::')
 
-      method = "visit_#{node.class.name.split('::').last.gsub(/([a-z\d])([A-Z])/, '\\1_\\2').downcase}"
+      name = node.class.name.split('::').last.gsub(/([A-Z]+)([A-Z][a-z])/, '\\1_\\2')
+                 .gsub(/([a-z\d])([A-Z])/, '\\1_\\2').downcase
+      method = "visit_#{name}"
       respond_to?(method, true) ? send(method, node, state) : visit_members(node, state)
     end
 
@@ -71,7 +74,8 @@ module Peruby
       visit(node.initializer, state)
       variables = node.variable.is_a?(Node::List) ? node.variable.items : [node.variable]
       variables.each do |variable|
-        state.declared[[variable.sigil, variable.name]] = kind
+        name = kind == :package ? variable.name.rpartition('::').last : variable.name
+        state.declared[[variable.sigil, name]] = kind
         record_package_use(variable, state) if kind == :package
       end
     end
@@ -96,13 +100,68 @@ module Peruby
       source = value.parts.first if value.is_a?(Lexer::Quote) && value.interpolate
       return unless source
 
-      source.scan(/(?<!\\)([$@])(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))/) do |sigil, braced, plain|
+      name = Interpolation::NAME.source
+      source.scan(/(?<!\\)([$@])(?:\{(#{name})\}|(#{name}))/) do |sigil, braced, plain|
         kind = sigil == '$' ? :scalar : :array
         visit_variable(Node::Variable.new(kind, braced || plain, node.file, node.line), state)
       end
-      source.scan(/(?<!\\)\$#([A-Za-z_]\w*)/) do |name|
-        visit_variable(Node::Variable.new(:array, name.first, node.file, node.line), state)
+      source.scan(/(?<!\\)\$#(#{name})/) do |match|
+        visit_variable(Node::Variable.new(:array, match.first, node.file, node.line), state)
       end
+    end
+
+    def visit_while(node, state)
+      visit(node.condition, state)
+      visit_loop(node.label) do
+        visit(node.body, state)
+        visit(node.continue_block, state)
+      end
+    end
+
+    def visit_c_for(node, state)
+      loop_state = state.nested
+      visit(node.initializer, loop_state)
+      visit(node.condition, loop_state)
+      visit_loop(node.label) do
+        visit(node.body, loop_state)
+        visit(node.continue_block, loop_state)
+        visit(node.step, loop_state)
+      end
+    end
+
+    def visit_for_each(node, state)
+      visit(node.list, state)
+      loop_state = state.nested
+      if node.declaration
+        loop_state.declared[[node.variable.sigil, node.variable.name]] = :lexical
+      else
+        visit(node.variable, state)
+      end
+      visit_loop(node.label) do
+        visit(node.body, loop_state)
+        visit(node.continue_block, loop_state)
+      end
+    end
+
+    def visit_modifier_condition(node, state)
+      visit(node.condition, state)
+      if %i[while until].include?(node.kind)
+        visit_loop(nil) { visit(node.expression, state) }
+      else
+        visit(node.expression, state)
+      end
+    end
+
+    def visit_loop_jump(node, _state)
+      valid = node.label ? @loop_labels.include?(node.label) : !@loop_labels.empty?
+      return if valid
+
+      message = if node.label
+                  %(Label not found for "#{node.kind} #{node.label}")
+                else
+                  %(Can't "#{node.kind}" outside a loop block)
+                end
+      error(node, message)
     end
 
     def visit_element(node, state)
@@ -118,6 +177,13 @@ module Peruby
       node.members.reject { |member| %i[file line].include?(member) }.each do |member|
         visit(node.public_send(member), state)
       end
+    end
+
+    def visit_loop(label)
+      @loop_labels << label
+      yield
+    ensure
+      @loop_labels.pop
     end
 
     def update_strict(node, state)
