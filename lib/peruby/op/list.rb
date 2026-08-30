@@ -17,7 +17,17 @@ module Peruby
       end
 
       def argument_cells(env)
+        return @items.first.argument_cells(env) if @items.length == 1
+
         @items.flat_map { |item| item.argument_cells(env) }
+      end
+
+      def argument_callable
+        operations = @items.map(&:to_callable)
+        return ->(_env) { [] } if operations.empty?
+        return ->(env) { operations.first.call(env, :list) } if operations.length == 1
+
+        ->(env) { operations.flat_map { |operation| operation.call(env, :list) } }
       end
     end
 

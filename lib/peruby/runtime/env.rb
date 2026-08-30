@@ -3,32 +3,36 @@
 module Peruby
   # Runtime lexical environment and package fallback.
   class Env
-    attr_reader :runtime, :want, :package
+    attr_reader :runtime, :want, :package, :generation
 
     def initialize(runtime, scopes: nil, want: :void, package: 'main')
       @runtime = runtime
       @scopes = scopes || [{}]
       @want = want
       @package = package
+      @generation = 0
+      @lookup_cache = {}
     end
 
     def with_scope(&)
       @scopes << {}
       @runtime.with_match_scope(&)
     ensure
-      @scopes.pop
+      invalidate unless @scopes.pop.empty?
     end
 
     def declare(sigil, name)
+      invalidate
       @scopes.last[[sigil, name]] = empty_value(sigil)
     end
 
     def bind(sigil, name, value)
+      invalidate
       @scopes.last[[sigil, name]] = value
     end
 
     def fork(want: :void, package: @package)
-      self.class.new(@runtime, scopes: @scopes.map(&:dup) << {}, want:, package:)
+      self.class.new(@runtime, scopes: @scopes.dup << {}, want:, package:)
     end
 
     def capture
@@ -36,24 +40,49 @@ module Peruby
     end
 
     def fetch(sigil, name)
+      fetch_key([sigil, name])
+    end
+
+    def fetch_key(key)
+      sigil, name = key
       match_value = @runtime.match_state.fetch(sigil, name)
       return match_value if match_value
 
-      scope = @scopes.reverse_each.find { |candidate| candidate.key?([sigil, name]) }
-      return scope[[sigil, name]] if scope
+      cached = @lookup_cache[key]
+      return cached if cached
 
-      glob_value(sigil, name)
+      scope = @scopes.reverse_each.find { |candidate| candidate.key?(key) }
+      return @lookup_cache[key] = scope[key] if scope
+
+      @lookup_cache[key] = glob_value(sigil, name)
     end
 
     private
 
+    def invalidate
+      @generation += 1
+      @lookup_cache.clear
+    end
+
     def empty_value(sigil)
-      { scalar: Scalar.new, array: PerlArray.new, hash: PerlHash.new }.fetch(sigil)
+      case sigil
+      when :scalar then Scalar.new
+      when :array then PerlArray.new
+      when :hash then PerlHash.new
+      else raise ArgumentError, "unknown sigil: #{sigil}"
+      end
     end
 
     def glob_value(sigil, name)
       glob = @runtime.stash.glob(name)
-      { scalar: glob.scalar, array: glob.array, hash: glob.hash, code: glob.code, glob: glob }.fetch(sigil)
+      case sigil
+      when :scalar then glob.scalar
+      when :array then glob.array
+      when :hash then glob.hash
+      when :code then glob.code
+      when :glob then glob
+      else raise ArgumentError, "unknown sigil: #{sigil}"
+      end
     end
   end
 end

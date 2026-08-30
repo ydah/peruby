@@ -1,10 +1,5 @@
 # frozen_string_literal: true
 
-require 'digest'
-require 'fileutils'
-require 'json'
-require 'pathname'
-
 module Peruby
   module Op
     # Standard-library-backed Perl built-ins that do not need custom syntax.
@@ -94,13 +89,13 @@ module Peruby
         when 'rel2abs' then File.expand_path(Conv.to_str(args[0]), Conv.to_str(args[1] || Dir.pwd))
         when 'getcwd' then Dir.pwd
         when 'abs_path' then File.realpath(Conv.to_str(args[0]))
-        when 'mkpath' then FileUtils.mkdir_p(Conv.to_str(args[0])).last
-        when 'rmtree' then FileUtils.rm_rf(Conv.to_str(args[0])).length
-        when 'encode_json' then JSON.generate(deep_value(args[0]))
-        when 'decode_json' then ruby_value(JSON.parse(Conv.to_str(args[0])))
-        when 'md5_hex' then Digest::MD5.hexdigest(Conv.to_str(args[0]))
-        when 'sha1_hex' then Digest::SHA1.hexdigest(Conv.to_str(args[0]))
-        when 'sha256_hex' then Digest::SHA256.hexdigest(Conv.to_str(args[0]))
+        when 'mkpath' then file_utils.mkdir_p(Conv.to_str(args[0])).last
+        when 'rmtree' then file_utils.rm_rf(Conv.to_str(args[0])).length
+        when 'encode_json' then json.generate(deep_value(args[0]))
+        when 'decode_json' then ruby_value(json.parse(Conv.to_str(args[0])))
+        when 'md5_hex' then digest::MD5.hexdigest(Conv.to_str(args[0]))
+        when 'sha1_hex' then digest::SHA1.hexdigest(Conv.to_str(args[0]))
+        when 'sha256_hex' then digest::SHA256.hexdigest(Conv.to_str(args[0]))
         when 'dclone' then ruby_value(deep_value(args[0]))
         when 'carp', 'cluck' then env.runtime.stderr.puts(Conv.to_str(args[0])) && 1
         when 'croak', 'confess' then raise PerlError, Conv.to_str(args[0])
@@ -141,6 +136,21 @@ module Peruby
 
       def scalar_values(env) = @arguments.map { |argument| argument.run(env, :scalar) }
       def list_values(env) = @arguments.flat_map { |argument| argument.run(env, :list) }.map(&:get)
+
+      def file_utils
+        require 'fileutils'
+        FileUtils
+      end
+
+      def json
+        require 'json'
+        JSON
+      end
+
+      def digest
+        require 'digest'
+        Digest
+      end
 
       def equal?(left, right)
         return Conv.to_num(left) == Conv.to_num(right) if left.is_a?(Numeric) || right.is_a?(Numeric)

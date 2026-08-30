@@ -64,15 +64,15 @@ module Peruby
       @current_file = previous
     end
 
-    def error_message(message)
-      message.end_with?("\n") ? message : "#{message} at #{@current_file} line 1.\n"
+    def error_message(message, file: @current_file)
+      message.end_with?("\n") ? message : "#{message} at #{file} line 1.\n"
     end
 
     def call(code, arguments, context)
       loop do
         env = code.environment.fork(want: context, package: code.package)
         env.bind(:array, '_', PerlArray.new(arguments))
-        result = catch(:peruby_return) { code.body.run(env, context) }
+        result = code.body.run_subroutine(env, context)
         if result.is_a?(GotoRequest)
           code = result.code
           next

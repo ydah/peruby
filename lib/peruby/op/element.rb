@@ -28,6 +28,12 @@ module Peruby
 
       def lvalue(env, context)
         container = aggregate(env)
+        unless @slice
+          key = @key.run(env, :scalar)
+          cell = slot(container, key.respond_to?(:get) ? key.get : key)
+          return context == :list ? [cell] : cell
+        end
+
         keys = @key.run(env, @slice ? :list : :scalar)
         keys = Array(keys).map { |key| key.respond_to?(:get) ? key.get : key }
         cells = keys.map { |key| slot(container, key) }

@@ -6,6 +6,10 @@ module Peruby
     class Match < Base
       def initialize(quote)
         @quote = quote
+        return unless quote
+
+        source = quote.parts.first
+        @regexp = RegexpCompiler.compile(source, quote.modifiers) unless source.match?(Interpolation.variable_pattern)
       end
 
       def run(env, context)
@@ -13,7 +17,7 @@ module Peruby
       end
 
       def match_on(cell, env, context)
-        regexp = RegexpCompiler.compile(Interpolation.pattern(@quote, env), @quote.modifiers)
+        regexp = @regexp || RegexpCompiler.compile(Interpolation.pattern(@quote, env), @quote.modifiers)
         match_regexp(regexp, cell, env, context, global: @quote.modifiers.include?('g'))
       end
 
@@ -78,12 +82,23 @@ module Peruby
       end
 
       def run(env, context)
+        bind(env, context) { @subject.run(env, :scalar) }
+      end
+
+      def to_callable
+        subject = @subject.to_callable
+        ->(env, context) { bind(env, context) { subject.call(env, :scalar) } }
+      end
+
+      private
+
+      def bind(env, context)
         cell = begin
           @subject.lvalue(env, :scalar)
         rescue PerlError
           raise if @pattern.respond_to?(:lvalue_required?) && @pattern.lvalue_required?
 
-          Scalar.new(@subject.run(env, :scalar))
+          Scalar.new(yield)
         end
         result = apply(cell, env, @negated ? :scalar : context)
         return result unless @negated
@@ -91,8 +106,6 @@ module Peruby
         value = Conv.truthy?(result) ? '' : 1
         context == :list ? [Scalar.new(value)] : value
       end
-
-      private
 
       def apply(cell, env, context)
         return @pattern.apply_to(cell, env, context) if @pattern.respond_to?(:apply_to)

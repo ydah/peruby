@@ -56,4 +56,21 @@ task :rubocop do
   sh 'rubocop', '--cache', 'false'
 end
 
+desc 'Compare peruby and perl benchmark timings'
+task :bench do
+  ruby 'tools/benchmark.rb'
+end
+
+namespace :bench do
+  desc 'Measure compiled execution without process startup'
+  task :execution do
+    ruby 'tools/execution_benchmark.rb'
+  end
+end
+
+desc 'Count interpreter method calls for one benchmark'
+task :profile do
+  ruby 'tools/profile.rb', ENV.fetch('SCRIPT', 'bench/fib.pl')
+end
+
 task default: %i[parser test grammar:check]

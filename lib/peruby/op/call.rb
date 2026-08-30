@@ -10,9 +10,21 @@ module Peruby
       end
 
       def run(env, _context)
+        install(env, @body)
+      end
+
+      def to_callable
+        body = Compiled.new(@body.to_callable, @body.to_subroutine_callable)
+        ->(env, _context) { install(env, body) }
+      end
+
+      private
+
+      def install(env, body)
         package = @name.include?('::') ? @name.rpartition('::').first : env.package
-        code = Code.new(@name, @body, env.capture, package)
+        code = Code.new(@name, body, env.capture, package)
         env.runtime.stash.glob(@name).code = code
+        env.runtime.stash.touch
         code
       end
     end
@@ -27,6 +39,7 @@ module Peruby
       def run(env, _context)
         package = @name.include?('::') ? @name.rpartition('::').first : env.package
         env.runtime.stash.glob(@name).code = Code.new(@name, @value, env.capture, package)
+        env.runtime.stash.touch
       end
     end
 
@@ -37,7 +50,18 @@ module Peruby
       end
 
       def run(env, context)
-        code = Code.new(nil, @body, env.capture, env.package)
+        reference(env, context, @body)
+      end
+
+      def to_callable
+        body = Compiled.new(@body.to_callable, @body.to_subroutine_callable)
+        ->(env, context) { reference(env, context, body) }
+      end
+
+      private
+
+      def reference(env, context, body)
+        code = Code.new(nil, body, env.capture, env.package)
         value = Ref.new(code)
         context == :list ? [Scalar.new(value)] : value
       end
@@ -51,10 +75,25 @@ module Peruby
       end
 
       def run(env, context)
-        code = env.runtime.stash.glob(@name).code
-        raise PerlError, "Undefined subroutine &#{@name} called" unless code
+        env.runtime.call(resolve(env), @arguments.argument_cells(env), context)
+      end
 
-        env.runtime.call(code, @arguments.argument_cells(env), context)
+      def to_callable
+        arguments = @arguments.argument_callable
+        ->(env, context) { env.runtime.call(resolve(env), arguments.call(env), context) }
+      end
+
+      private
+
+      def resolve(env)
+        stash = env.runtime.stash
+        unless @cached_generation == stash.generation
+          @cached_code = stash.glob(@name).code
+          @cached_generation = stash.generation
+        end
+        raise PerlError, "Undefined subroutine &#{@name} called" unless @cached_code
+
+        @cached_code
       end
     end
 
@@ -82,6 +121,15 @@ module Peruby
 
       def run(env, _context)
         throw :peruby_return, @expression&.run(env, env.want)
+      end
+
+      def return_value(env, context)
+        @expression&.run(env, context)
+      end
+
+      def return_callable
+        expression = @expression&.to_callable
+        ->(env, context) { expression&.call(env, context) }
       end
     end
 
@@ -168,10 +216,21 @@ module Peruby
       end
 
       def run(env, context)
-        receiver = @receiver.run(env, :scalar)
+        invoke(@receiver.run(env, :scalar), env, context)
+      end
+
+      def to_callable
+        receiver = @receiver.to_callable
+        arguments = @arguments.argument_callable
+        ->(env, context) { invoke(receiver.call(env, :scalar), env, context, arguments.call(env)) }
+      end
+
+      private
+
+      def invoke(receiver, env, context, argument_cells = @arguments.argument_cells(env))
         method = method_name(env)
         if method.is_a?(Code)
-          arguments = [Scalar.new(receiver), *@arguments.argument_cells(env)]
+          arguments = [Scalar.new(receiver), *argument_cells]
           return env.runtime.call(method, arguments, context)
         end
         return universal(receiver, method, env, context) if %w[isa DOES can VERSION].include?(method)
@@ -181,14 +240,23 @@ module Peruby
 
         super_from = method.start_with?('SUPER::') ? env.package : nil
         method = method.delete_prefix('SUPER::')
-        _, code = env.runtime.mro.resolve(package, method, super_from:)
+        code = resolved_method(env, package, method, super_from)
         raise PerlError, "Can't locate object method #{method} via package #{package}" unless code
 
-        arguments = [Scalar.new(receiver), *@arguments.argument_cells(env)]
+        arguments = [Scalar.new(receiver), *argument_cells]
         env.runtime.call(code, arguments, context)
       end
 
-      private
+      def resolved_method(env, package, method, super_from)
+        stash = env.runtime.stash
+        key = [package, method, super_from]
+        unless @cached_method_key == key && @cached_method_generation == stash.generation
+          @cached_method_key = key
+          @cached_method_generation = stash.generation
+          @cached_method = env.runtime.mro.resolve(package, method, super_from:)&.last
+        end
+        @cached_method
+      end
 
       def method_name(env)
         return @name unless @name.respond_to?(:run)

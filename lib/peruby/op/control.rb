@@ -14,6 +14,42 @@ module Peruby
         @scoped ? env.with_scope(&execute) : execute.call
       end
 
+      def run_subroutine(env, context)
+        if !@scoped && @operations.last.respond_to?(:return_value)
+          @operations[0...-1].each { |operation| operation.run(env, :void) }
+          return @operations.last.return_value(env, context)
+        end
+
+        catch(:peruby_return) { run(env, context) }
+      end
+
+      def to_callable
+        operations = @operations.map(&:to_callable)
+        execute = lambda do |env, context|
+          next nil if operations.empty?
+
+          operations[0...-1].each { |operation| operation.call(env, :void) }
+          operations.last.call(env, context)
+        end
+        return execute unless @scoped
+
+        ->(env, context) { env.with_scope { execute.call(env, context) } }
+      end
+
+      def to_subroutine_callable
+        operations = @operations.map(&:to_callable)
+        if !@scoped && @operations.last.respond_to?(:return_callable)
+          returning = @operations.last.return_callable
+          return lambda do |env, context|
+            operations[0...-1].each { |operation| operation.call(env, :void) }
+            returning.call(env, context)
+          end
+        end
+
+        callable = to_callable
+        ->(env, context) { catch(:peruby_return) { callable.call(env, context) } }
+      end
+
       private
 
       def execute_operations(env, context)
@@ -36,6 +72,16 @@ module Peruby
         branch = Conv.truthy?(@condition.run(env, :scalar)) ? @then_branch : @else_branch
         branch&.run(env, context)
       end
+
+      def to_callable
+        condition = @condition.to_callable
+        then_branch = @then_branch.to_callable
+        else_branch = @else_branch&.to_callable
+        lambda do |env, context|
+          branch = Conv.truthy?(condition.call(env, :scalar)) ? then_branch : else_branch
+          branch&.call(env, context)
+        end
+      end
     end
 
     # While or until loop operation.
@@ -54,6 +100,20 @@ module Peruby
           @body.run(env, :void)
         end
         nil
+      end
+
+      def to_callable
+        condition = @condition.to_callable
+        body = @body.to_callable
+        lambda do |env, _context|
+          loop do
+            truth = Conv.truthy?(condition.call(env, :scalar))
+            break if @until_loop ? truth : !truth
+
+            body.call(env, :void)
+          end
+          nil
+        end
       end
     end
 

@@ -5,16 +5,17 @@ module Peruby
   class CompileUnit
     attr_reader :runtime, :file
 
-    def initialize(runtime: Runtime.new, file: '-e')
+    def initialize(runtime: Runtime.new, file: '-e', interpreter: :compiled)
       @runtime = runtime
       @file = file
+      @interpreter = interpreter
     end
 
     def compile(source)
       @runtime.with_file(@file) do
         operation = Compiler.new.compile(Parser.parse(source, file: @file, unit: self))
         @runtime.run_phase(:check)
-        operation
+        @interpreter == :tree ? operation : Op::Compiled.new(operation.to_callable, operation.to_subroutine_callable)
       end
     end
 

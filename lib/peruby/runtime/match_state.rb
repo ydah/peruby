@@ -11,6 +11,7 @@ module Peruby
     end
 
     def fetch(sigil, name)
+      return nil unless @md
       return scalar(name) if sigil == :scalar && name.match?(/\A(?:\d+|[&`'+])\z/)
       return offsets(name) if sigil == :array && %w[- +].include?(name)
       return named(name) if sigil == :hash && %w[- +].include?(name)

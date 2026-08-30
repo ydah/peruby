@@ -7,10 +7,23 @@ module Peruby
       def initialize(sigil, name)
         @sigil = sigil
         @name = name
+        @key = [sigil, name].freeze
+        @dynamic_match = (sigil == :scalar && name.match?(/\A(?:\d+|[&`'+])\z/)) ||
+                         (%i[array hash].include?(sigil) && %w[- +].include?(name))
       end
 
       def run(env, context)
-        value = env.fetch(@sigil, @name)
+        value = lookup(env)
+        result(value, context)
+      end
+
+      def to_callable
+        lambda do |env, context|
+          result(lookup(env), context)
+        end
+      end
+
+      def result(value, context)
         return value.list if context == :list && value.is_a?(PerlHash)
         return value.cells.dup if context == :list && value.respond_to?(:cells)
         return [value] if context == :list
@@ -21,28 +34,42 @@ module Peruby
       end
 
       def lvalue(env, context)
-        value = env.fetch(@sigil, @name)
+        value = lookup(env)
         context == :list && value.respond_to?(:cells) ? value.cells : value
       end
 
       def argument_cells(env)
-        value = env.fetch(@sigil, @name)
+        value = lookup(env)
         return value.list if value.is_a?(PerlHash)
 
         value.respond_to?(:cells) ? value.cells.dup : [value]
       end
 
+      def first_cell(env)
+        value = lookup(env)
+        value.respond_to?(:cells) ? value.cells.first : value
+      end
+
       def aggregate(env, kind, dereference: false)
         return dereference_aggregate(env, kind) if dereference
 
-        env.fetch(kind, @name)
+        kind == @sigil ? lookup(env) : env.fetch(kind, @name)
       end
 
       private
 
+      def lookup(env)
+        return env.fetch_key(@key) if @dynamic_match
+        return @cached_value if @cached_env.equal?(env) && @cached_generation == env.generation
+
+        @cached_env = env
+        @cached_generation = env.generation
+        @cached_value = env.fetch_key(@key)
+      end
+
       def dereference_aggregate(env, kind)
         expected = kind == :array ? PerlArray : PerlHash
-        cell = env.fetch(@sigil, @name)
+        cell = lookup(env)
         cell.set(Ref.new(expected.new)) if cell.is_a?(Scalar) && cell.get.nil?
         value = cell.is_a?(Scalar) ? cell.get : cell
         raise PerlError, "Not a #{kind.to_s.upcase} reference" unless value.is_a?(Ref) && value.target.is_a?(expected)
@@ -159,6 +186,18 @@ module Peruby
         declaration_value(target)
       end
 
+      def to_callable
+        initializer = @initializer&.to_callable
+        lambda do |env, context|
+          values = initializer&.call(env, @sigil == :scalar ? :scalar : :list)
+          target = env.declare(@sigil, @name)
+          assign(target, values) if initializer
+          next Array(target.respond_to?(:cells) ? target.cells : target) if context == :list
+
+          declaration_value(target)
+        end
+      end
+
       def lvalue(env, _context)
         env.fetch(@sigil, @name)
       end
@@ -184,7 +223,11 @@ module Peruby
         @initializer = initializer
       end
 
+      # rubocop:disable-next Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
       def run(env, context)
+        return declare_scalar(env, context) if @variables.length == 1 && @variables.first.first == :scalar &&
+                                               @initializer.respond_to?(:first_cell)
+
         values = @initializer&.run(env, :list) || []
         targets = @variables.map { |sigil, name| env.declare(sigil, name) }
         index = 0
@@ -203,6 +246,15 @@ module Peruby
           end
         end
         context == :list ? targets : values.size
+      end
+
+      private
+
+      def declare_scalar(env, context)
+        source = @initializer.first_cell(env)
+        target = env.declare(*@variables.first)
+        target.set(source&.get)
+        context == :list ? [target] : 1
       end
     end
 

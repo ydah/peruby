@@ -92,6 +92,19 @@ module Peruby
         context == :list ? Array(result).map { |value| Scalar.new(value) } : result
       end
 
+      def to_callable
+        left = @left.to_callable
+        right = @right.to_callable
+        lambda do |env, context|
+          result = if %i[and or defined_or].include?(@operator)
+                     compiled_short_circuit(env, left, right)
+                   else
+                     calculate(left.call(env, :scalar), right.call(env, :scalar))
+                   end
+          context == :list ? Array(result).map { |value| Scalar.new(value) } : result
+        end
+      end
+
       private
 
       def short_circuit(env)
@@ -100,6 +113,14 @@ module Peruby
         return Conv.truthy?(left) ? left : @right.run(env, :scalar) if @operator == :or
 
         left.nil? ? @right.run(env, :scalar) : left
+      end
+
+      def compiled_short_circuit(env, left_operation, right_operation)
+        left = left_operation.call(env, :scalar)
+        return Conv.truthy?(left) ? right_operation.call(env, :scalar) : left if @operator == :and
+        return Conv.truthy?(left) ? left : right_operation.call(env, :scalar) if @operator == :or
+
+        left.nil? ? right_operation.call(env, :scalar) : left
       end
 
       def calculate(left, right)
@@ -142,6 +163,16 @@ module Peruby
       def run(env, context)
         branch = Conv.truthy?(@condition.run(env, :scalar)) ? @true_expression : @false_expression
         branch.run(env, context)
+      end
+
+      def to_callable
+        condition = @condition.to_callable
+        true_expression = @true_expression.to_callable
+        false_expression = @false_expression.to_callable
+        lambda do |env, context|
+          branch = Conv.truthy?(condition.call(env, :scalar)) ? true_expression : false_expression
+          branch.call(env, context)
+        end
       end
     end
   end

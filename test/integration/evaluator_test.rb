@@ -55,6 +55,12 @@ class EvaluatorTest < Minitest::Test
     assert_equal '55', execute(source)
   end
 
+  def test_subroutine_cache_is_invalidated_by_redefinition
+    source = 'sub value { return 1; } print value(); sub value { return 2; } print value();'
+
+    assert_equal '12', execute(source)
+  end
+
   def test_subroutine_arguments_are_aliases
     source = 'sub change { $_[0] = 5; } my $x = 1; change($x); print $x;'
 

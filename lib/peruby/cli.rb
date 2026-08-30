@@ -30,7 +30,7 @@ module Peruby
       @err.puts "Execution of #{@file} aborted due to compilation errors." if @file
       1
     rescue PerlError => e
-      @err.print @runtime.error_message(e.message)
+      @err.print @runtime.error_message(e.message, file: @file)
       1
     end
 
@@ -49,6 +49,9 @@ module Peruby
         options.on('-E CODE', 'Execute one line with features enabled') { |code| @code = code }
         options.on('-c', 'Check syntax only') { @check = true }
         options.on('-I DIRECTORY', 'Add a module search path') { |path| (@include_paths ||= []) << path }
+        options.on('--interpreter MODE', %w[compiled tree], 'Select compiled or tree execution') do |mode|
+          @interpreter = mode.to_sym
+        end
         options.on('--refcount', 'Run DESTROY when tracked references are released') { @refcount = true }
       end
     end
@@ -74,7 +77,7 @@ module Peruby
       Array(@include_paths).reverse_each do |path|
         @runtime.stash.glob('INC').array.cells.unshift(Scalar.new(path))
       end
-      unit = CompileUnit.new(runtime: @runtime, file: @file)
+      unit = CompileUnit.new(runtime: @runtime, file: @file, interpreter: @interpreter || :compiled)
       if @check
         unit.compile(source)
         @out.puts "#{@file} syntax OK"

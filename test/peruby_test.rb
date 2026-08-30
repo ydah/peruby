@@ -79,4 +79,11 @@ class PerubyTest < Minitest::Test
       assert_equal 'MS', output.string
     end
   end
+
+  def test_cli_can_select_tree_interpreter
+    output = StringIO.new
+
+    assert_equal 0, Peruby::CLI.run(['--interpreter=tree', '-e', 'my $x=1; $x+=2; print $x;'], out: output)
+    assert_equal '3', output.string
+  end
 end

@@ -19,6 +19,18 @@ module Peruby
         context == :list ? [target] : value
       end
 
+      def to_callable
+        right = @right.to_callable
+        lambda do |env, context|
+          target = @left.lvalue(env, :list)
+          next assign_list(target, env, context) if target.is_a?(Array)
+
+          value = @operator == :'=' ? right.call(env, :scalar) : assigned_value(target.get, right.call(env, :scalar))
+          target.set(value)
+          context == :list ? [target] : value
+        end
+      end
+
       private
 
       def assign_list(targets, env, context)
@@ -30,9 +42,15 @@ module Peruby
       end
 
       def assigned_value(left, right)
-        operator = { '+=' => :+, '-=' => :-, '*=' => :*, '/=' => :divide, '%=' => :modulo,
-                     '.=' => :concat, 'x=' => :repeat }.fetch(@operator.to_s)
-        Binary.new(operator, Literal.new(left), Literal.new(right)).run(nil, :scalar)
+        case @operator.to_s
+        when '+=' then Conv.norm_int(Conv.to_num(left) + Conv.to_num(right))
+        when '-=' then Conv.norm_int(Conv.to_num(left) - Conv.to_num(right))
+        when '*=' then Conv.norm_int(Conv.to_num(left) * Conv.to_num(right))
+        when '/=' then Conv.to_num(left).fdiv(Conv.to_num(right))
+        when '%=' then Conv.to_num(left) % Conv.to_num(right)
+        when '.=' then Conv.to_str(left) + Conv.to_str(right)
+        when 'x=' then Conv.to_str(left) * Conv.to_num(right).to_i
+        end
       end
     end
   end

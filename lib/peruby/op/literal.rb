@@ -20,6 +20,48 @@ module Peruby
                 end
         context == :list ? [Scalar.new(value)] : value
       end
+
+      def to_callable
+        return super if @value.is_a?(Lexer::Heredoc)
+        return interpolated_callable if @value.is_a?(Lexer::Quote) && simple_interpolation?
+        return super if @value.is_a?(Lexer::Quote)
+
+        value = @value
+        ->(_env, context) { context == :list ? [Scalar.new(value)] : value }
+      end
+
+      private
+
+      def simple_interpolation?
+        @value.interpolate && !@value.parts.first.include?('\\')
+      end
+
+      def interpolated_callable
+        parts = interpolation_parts(@value.parts.first)
+        lambda do |env, context|
+          value = parts.each_with_object(+'') do |part, output|
+            if part.is_a?(String)
+              output << part
+            else
+              sigil, name = part
+              output << Interpolation.interpolate(env.fetch(sigil, name), sigil, env)
+            end
+          end
+          context == :list ? [Scalar.new(value)] : value
+        end
+      end
+
+      def interpolation_parts(source)
+        parts = []
+        offset = 0
+        while (match = Interpolation.variable_pattern.match(source, offset))
+          parts << source[offset...match.begin(0)] unless match.begin(0) == offset
+          parts << [match[1] == '$' ? :scalar : :array, match[2] || match[3]]
+          offset = match.end(0)
+        end
+        parts << source[offset..] if offset < source.length
+        parts
+      end
     end
   end
 end
