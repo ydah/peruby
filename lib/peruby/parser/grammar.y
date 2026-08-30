@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 class Peruby::Parser::Grammar
-  token NUMBER VERSION STRING ISTRING HEREDOC MATCH QR SUBST TRANS BAREWORD PACKAGE_NAME FUNC LISTOP
-        SCALAR_VAR ARRAY_VAR HASH_VAR CODE_VAR GLOB_VAR SPECIAL_VAR ARRAY_LAST SCALAR_DEREF
+  token NUMBER VERSION STRING ISTRING HEREDOC MATCH QR SUBST TRANS BAREWORD PACKAGE_NAME FUNC LISTOP NAMED_UNARY
+        SCALAR_VAR ARRAY_VAR HASH_VAR CODE_VAR GLOB_VAR SPECIAL_VAR ARRAY_LAST
+        SCALAR_DEREF ARRAY_DEREF HASH_DEREF CODE_DEREF
+        SCALAR_DEREF_OPEN ARRAY_DEREF_OPEN HASH_DEREF_OPEN CODE_DEREF_OPEN
         HASHREF_LBRACE SUBSCRIPT_LBRACE FILEHANDLE
         PRINT MY OUR LOCAL STATE RETURN IF ELSIF ELSE UNLESS WHILE UNTIL SUB SUB_NAME FOR FOREACH
         ASSIGNOP POW REPEAT EQ NE LE GE CMP SEQ SNE SLT SGT SLE SGE SCMP
@@ -130,13 +132,14 @@ class Peruby::Parser::Grammar
       | NOT unary { result = node(:Unary, :not, val[1], token: val[0]) }
       | '~' unary { result = node(:Unary, :bit_not, val[1], token: val[0]) }
       | REFGEN unary { result = node(:Unary, :reference, val[1], token: val[0]) }
+      | NAMED_UNARY unary { result = node(:Call, val[0].value, [val[1]], token: val[0]) }
 
     postfix
       : term
-      | postfix '[' expr ']' { result = node(:Element, val[0], val[2], :array, token: token_of(val[0])) }
-      | postfix SUBSCRIPT_LBRACE expr RBRACE { result = node(:Element, val[0], val[2], :hash, token: token_of(val[0])) }
-      | postfix ARROW '[' expr ']' { result = node(:Element, val[0], val[3], :array, token: token_of(val[0])) }
-      | postfix ARROW SUBSCRIPT_LBRACE expr RBRACE { result = node(:Element, val[0], val[3], :hash, token: token_of(val[0])) }
+      | postfix '[' expr ']' { result = node(:Element, val[0], val[2], :array, false, token: token_of(val[0])) }
+      | postfix SUBSCRIPT_LBRACE expr RBRACE { result = node(:Element, val[0], val[2], :hash, false, token: token_of(val[0])) }
+      | postfix ARROW '[' expr ']' { result = node(:Element, val[0], val[3], :array, true, token: token_of(val[0])) }
+      | postfix ARROW SUBSCRIPT_LBRACE expr RBRACE { result = node(:Element, val[0], val[3], :hash, true, token: token_of(val[0])) }
       | postfix ARROW BAREWORD '(' expr_opt ')' { result = node(:MethodCall, val[0], val[2].value, list_items(val[4]), token: token_of(val[0])) }
       | postfix ARROW FUNC '(' expr_opt ')' { result = node(:MethodCall, val[0], val[2].value, list_items(val[4]), token: token_of(val[0])) }
       | postfix ARROW SCALAR_VAR '(' expr_opt ')' { result = node(:MethodCall, val[0], variable(:scalar, val[2]), list_items(val[4]), token: token_of(val[0])) }
@@ -155,7 +158,11 @@ class Peruby::Parser::Grammar
       | BAREWORD { result = node(:Literal, val[0].value, token: val[0]) }
       | PACKAGE_NAME { result = node(:Literal, val[0].value, token: val[0]) }
       | variable
-      | '(' expr ')' { result = val[1] }
+      | SCALAR_DEREF_OPEN expr RBRACE { result = node(:DereferenceExpr, :scalar, val[1], token: val[0]) }
+      | ARRAY_DEREF_OPEN expr RBRACE { result = node(:DereferenceExpr, :array, val[1], token: val[0]) }
+      | HASH_DEREF_OPEN expr RBRACE { result = node(:DereferenceExpr, :hash, val[1], token: val[0]) }
+      | CODE_DEREF_OPEN expr RBRACE { result = node(:DereferenceExpr, :code, val[1], token: val[0]) }
+      | '(' expr ')' { result = node(:Group, val[1], token: val[0]) }
       | '[' expr_opt ']' { result = node(:ArrayLiteral, list_items(val[1]), token: val[0]) }
       | HASHREF_LBRACE expr_opt RBRACE { result = node(:HashLiteral, list_items(val[1]), token: val[0]) }
       | FUNC '(' expr_opt ')' { result = node(:Call, val[0].value, list_items(val[2]), token: val[0]) }
@@ -169,6 +176,10 @@ class Peruby::Parser::Grammar
       | GLOB_VAR { result = variable(:glob, val[0]) }
       | SPECIAL_VAR { result = variable(:scalar, val[0]) }
       | ARRAY_LAST { result = variable(:array_last, val[0]) }
+      | SCALAR_DEREF { result = node(:Dereference, :scalar, val[0].value, token: val[0]) }
+      | ARRAY_DEREF { result = node(:Dereference, :array, val[0].value, token: val[0]) }
+      | HASH_DEREF { result = node(:Dereference, :hash, val[0].value, token: val[0]) }
+      | CODE_DEREF { result = node(:Dereference, :code, val[0].value, token: val[0]) }
 
     filehandle_opt
       : /* empty */ { result = nil }
@@ -226,6 +237,7 @@ end
 def list_items(value)
   return [] unless value
 
+  value = value.expression if value.is_a?(Node::Group)
   value.is_a?(Node::List) ? value.items : [value]
 end
 

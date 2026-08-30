@@ -24,6 +24,21 @@ module Peruby
       @cells[index] ||= Scalar.new
     end
 
+    def exists?(index)
+      index = normalize(index.to_i)
+      index >= 0 && index < @cells.length && !@cells[index].nil?
+    end
+
+    def delete(index)
+      index = normalize(index.to_i)
+      return nil if index.negative? || index >= @cells.length
+
+      value = @cells[index]&.get
+      @cells[index] = nil
+      @cells.pop while @cells.last.nil?
+      value
+    end
+
     def size
       @cells.size
     end

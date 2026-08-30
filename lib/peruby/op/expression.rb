@@ -10,11 +10,41 @@ module Peruby
       end
 
       def run(env, context)
+        return reference(env, context) if @operator == :reference
+
         value = @expression.run(env, :scalar)
         operations = { negate: -> { -Conv.to_num(value) }, positive: -> { Conv.to_num(value) },
                        not: -> { Conv.truthy?(value) ? '' : 1 }, bit_not: -> { ~Conv.to_num(value).to_i } }
         result = operations.fetch(@operator).call
         context == :list ? [Scalar.new(result)] : result
+      end
+
+      def reference(env, context)
+        return @expression.references(env, context) if @expression.respond_to?(:references)
+
+        target = begin
+          @expression.lvalue(env, :scalar)
+        rescue PerlError
+          Scalar.new(@expression.run(env, :scalar))
+        end
+        value = Ref.new(target)
+        context == :list ? [Scalar.new(value)] : value
+      end
+    end
+
+    # Parenthesized expression, retained for Perl's \(LIST) reference semantics.
+    class Group < Base
+      def initialize(expression)
+        @expression = expression
+      end
+
+      def run(env, context) = @expression.run(env, context)
+      def lvalue(env, context) = @expression.lvalue(env, context)
+      def argument_cells(env) = @expression.argument_cells(env)
+
+      def references(env, context)
+        values = @expression.argument_cells(env).map { |cell| Scalar.new(Ref.new(cell)) }
+        context == :list ? values : values.last&.get
       end
     end
 

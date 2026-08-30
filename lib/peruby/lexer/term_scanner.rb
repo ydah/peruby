@@ -24,6 +24,7 @@ module Peruby
         start = @index
         column = @column
         advance(sigil)
+        return scan_braced_dereference(sigil, start) if current == '{' && SIGILS.key?(@source[@index + 1])
         return scan_braced_variable(sigil, start) if current == '{'
 
         advance('$') while current == '$'
@@ -52,6 +53,14 @@ module Peruby
         [variable_type(sigil, @source[start...@index]), name]
       end
 
+      def scan_braced_dereference(sigil, _start)
+        advance('{')
+        @state.push('{', :subscript, @line)
+        @state.operator!
+        [{ '$' => :SCALAR_DEREF_OPEN, '@' => :ARRAY_DEREF_OPEN,
+           '%' => :HASH_DEREF_OPEN, '&' => :CODE_DEREF_OPEN }.fetch(sigil), sigil]
+      end
+
       def scan_variable_name
         take_match(/\A(?:\^[A-Z_]+|\d+|[A-Za-z_]\w*(?:::\w+)*|[^\w\s])/)
       end
@@ -60,8 +69,13 @@ module Peruby
         return :ARRAY_LAST if literal.start_with?('$#')
         return :SPECIAL_VAR if literal.match?(%r{\A\$[\d_@!/\\,";.?^`'&+-]})
         return :SCALAR_DEREF if literal.start_with?('$$')
+        return dereference_type(sigil) if literal[1] == '$'
 
         SIGILS.fetch(sigil)
+      end
+
+      def dereference_type(sigil)
+        { '$' => :SCALAR_DEREF, '@' => :ARRAY_DEREF, '%' => :HASH_DEREF, '&' => :CODE_DEREF }.fetch(sigil)
       end
 
       def scan_word

@@ -29,6 +29,10 @@ module Peruby
       @cells.keys
     end
 
+    def list
+      @cells.flat_map { |key, cell| [Scalar.new(key), cell] }
+    end
+
     def replace_cell(key, cell)
       key = key.to_s
       cell ? @cells[key] = cell : @cells.delete(key)

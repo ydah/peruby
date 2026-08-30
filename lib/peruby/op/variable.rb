@@ -11,6 +11,7 @@ module Peruby
 
       def run(env, context)
         value = env.fetch(@sigil, @name)
+        return value.list if context == :list && value.is_a?(PerlHash)
         return value.cells.dup if context == :list && value.respond_to?(:cells)
         return [value] if context == :list
         return value.size if @sigil == :array
@@ -26,7 +27,118 @@ module Peruby
 
       def argument_cells(env)
         value = env.fetch(@sigil, @name)
+        return value.list if value.is_a?(PerlHash)
+
         value.respond_to?(:cells) ? value.cells.dup : [value]
+      end
+
+      def aggregate(env, kind, dereference: false)
+        return dereference_aggregate(env, kind) if dereference
+
+        env.fetch(kind, @name)
+      end
+
+      private
+
+      def dereference_aggregate(env, kind)
+        expected = kind == :array ? PerlArray : PerlHash
+        cell = env.fetch(@sigil, @name)
+        cell.set(Ref.new(expected.new)) if cell.is_a?(Scalar) && cell.get.nil?
+        value = cell.is_a?(Scalar) ? cell.get : cell
+        raise PerlError, "Not a #{kind.to_s.upcase} reference" unless value.is_a?(Ref) && value.target.is_a?(expected)
+
+        value.target
+      end
+    end
+
+    # Explicit scalar/array/hash/code dereference.
+    class Dereference < Base
+      def initialize(kind, name)
+        @kind = kind
+        @name = name
+      end
+
+      def run(env, context)
+        value = target(env)
+        return value.get if @kind == :scalar && context != :list
+        return [value] if @kind == :scalar
+        return value.list if context == :list && value.is_a?(PerlHash)
+        return value.cells.dup if context == :list && value.respond_to?(:cells)
+        return value.size if value.respond_to?(:size)
+
+        value
+      end
+
+      def lvalue(env, _context)
+        target(env)
+      end
+
+      def aggregate(env, kind, dereference: false)
+        raise PerlError, 'Invalid nested dereference' if dereference
+
+        value = target(env)
+        expected = kind == :array ? PerlArray : PerlHash
+        raise PerlError, "Not a #{kind.to_s.upcase} reference" unless value.is_a?(expected)
+
+        value
+      end
+
+      private
+
+      def target(env)
+        value = env.fetch(:scalar, @name).get
+        raise PerlError, 'Not a reference' unless value.is_a?(Ref)
+
+        target = value.target
+        expected = { scalar: Scalar, array: PerlArray, hash: PerlHash, code: Code }.fetch(@kind)
+        raise PerlError, "Not a #{@kind.to_s.upcase} reference" unless target.is_a?(expected)
+
+        target
+      end
+    end
+
+    # Dereference whose operand is an arbitrary expression, such as @{$h{list}}.
+    class DereferenceExpression < Base
+      def initialize(kind, expression)
+        @kind = kind
+        @expression = expression
+      end
+
+      def run(env, context)
+        value = target(env)
+        return value.get if @kind == :scalar && context != :list
+        return [value] if @kind == :scalar
+        return value.list if context == :list && value.is_a?(PerlHash)
+        return value.cells.dup if context == :list && value.respond_to?(:cells)
+        return value.size if value.respond_to?(:size)
+
+        value
+      end
+
+      def lvalue(env, _context)
+        target(env)
+      end
+
+      def aggregate(env, kind, dereference: false)
+        raise PerlError, 'Invalid nested dereference' if dereference
+
+        value = target(env)
+        expected = kind == :array ? PerlArray : PerlHash
+        raise PerlError, "Not a #{kind.to_s.upcase} reference" unless value.is_a?(expected)
+
+        value
+      end
+
+      private
+
+      def target(env)
+        cell = @expression.lvalue(env, :scalar)
+        expected = { scalar: Scalar, array: PerlArray, hash: PerlHash, code: Code }.fetch(@kind)
+        cell.set(Ref.new(expected.new)) if cell.get.nil? && %i[array hash].include?(@kind)
+        value = cell.get
+        raise PerlError, 'Not a reference' unless value.is_a?(Ref) && value.target.is_a?(expected)
+
+        value.target
       end
     end
 

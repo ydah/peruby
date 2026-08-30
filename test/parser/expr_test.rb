@@ -35,7 +35,7 @@ class ParserExprTest < Minitest::Test
   end
 
   def test_access_and_calls
-    assert_equal [:element, [:variable, :scalar, 'h'], [:literal, 'a'], :hash], expression('$h->{a}').to_sexp
+    assert_equal [:element, [:variable, :scalar, 'h'], [:literal, 'a'], :hash, true], expression('$h->{a}').to_sexp
     assert_equal [:call, 'f', [[:literal, 1], [:literal, 2]]], expression('f(1, 2)').to_sexp
     assert_equal :method_call, expression('Foo->new(1)').to_sexp.first
   end

@@ -29,6 +29,9 @@ module Peruby
     def compile_nop(_node) = Op::Literal.new(nil)
     def compile_literal(node) = Op::Literal.new(node.value)
     def compile_variable(node) = Op::Variable.new(node.sigil, node.name)
+    def compile_dereference(node) = Op::Dereference.new(node.kind, node.name)
+    def compile_dereference_expr(node) = Op::DereferenceExpression.new(node.kind, compile(node.expression))
+    def compile_group(node) = Op::Group.new(compile(node.expression))
     def compile_unary(node) = Op::Unary.new(node.operator, compile(node.expression))
     def compile_binary(node) = Op::Binary.new(node.operator, compile(node.left), compile(node.right))
 
@@ -66,8 +69,15 @@ module Peruby
     def compile_sub_def(node) = Op::SubDef.new(node.name, compile(node.body))
     def compile_anon_sub(node) = Op::AnonSub.new(compile(node.body))
 
+    # rubocop:disable-next Metrics/AbcSize
     def compile_call(node)
       return compile_split(node) if node.name == 'split'
+      return Op::RefKind.new(compile(node.arguments.first)) if node.name == 'ref'
+      if node.name == 'push'
+        return Op::Push.new(compile(node.arguments.first), node.arguments.drop(1).map { |item| compile(item) })
+      end
+      return Op::Exists.new(compile(node.arguments.first)) if node.name == 'exists'
+      return Op::Delete.new(compile(node.arguments.first)) if node.name == 'delete'
 
       Op::Call.new(node.name, Op::List.new(node.arguments.map { |item| compile(item) }))
     end
@@ -90,10 +100,11 @@ module Peruby
     end
 
     def compile_element(node)
-      container = node.container
-      raise CompileError, 'Nested reference access is implemented in P9' unless container.is_a?(Node::Variable)
-
-      Op::Element.new(container.sigil, container.name, compile(node.key), node.kind)
+      slice = (node.container.respond_to?(:sigil) && node.container.sigil != :scalar) ||
+              ([Node::Dereference, Node::DereferenceExpr].any? { |type| node.container.is_a?(type) } &&
+                %i[array hash].include?(node.container.kind))
+      key_value = node.container.respond_to?(:sigil) && node.container.sigil == :hash
+      Op::Element.new(compile(node.container), compile(node.key), node.kind, node.dereference, slice:, key_value:)
     end
   end
 end

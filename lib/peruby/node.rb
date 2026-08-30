@@ -45,7 +45,7 @@ module Peruby
     define :Print, :handle, :arguments
     define :Call, :name, :arguments
     define :CodeCall, :receiver, :arguments
-    define :Element, :container, :key, :kind
+    define :Element, :container, :key, :kind, :dereference
     define :MethodCall, :receiver, :name, :arguments
     define :ArrayLiteral, :items
     define :HashLiteral, :items
@@ -54,5 +54,8 @@ module Peruby
     define :Regexp, :quote
     define :Substitute, :quote
     define :Transliterate, :quote
+    define :Dereference, :kind, :name
+    define :DereferenceExpr, :kind, :expression
+    define :Group, :expression
   end
 end

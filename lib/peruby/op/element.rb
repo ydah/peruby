@@ -2,30 +2,76 @@
 
 module Peruby
   module Op
-    # Array or hash element access with lvalue support.
+    # Array/hash access over package aggregates or references, with autovivification.
     class Element < Base
-      def initialize(sigil, name, key, kind)
-        @sigil = sigil
-        @name = name
+      def initialize(container, key, kind, dereference, **options)
+        @container = container
         @key = key
         @kind = kind
+        @dereference = dereference
+        @slice = options.fetch(:slice, false)
+        @key_value = options.fetch(:key_value, false)
       end
 
       def run(env, context)
-        cell = lvalue(env, :scalar)
-        context == :list ? [cell] : cell.get
+        if @key_value && context == :list
+          container = aggregate(env)
+          return keys(env).flat_map { |key| [Scalar.new(Conv.to_str(key)), slot(container, key)] }
+        end
+
+        cells = lvalue(env, @slice ? :list : :scalar)
+        return cells if context == :list && cells.is_a?(Array)
+
+        cell = cells.is_a?(Array) ? cells.last : cells
+        context == :list ? [cell] : cell&.get
       end
 
-      def lvalue(env, _context)
-        container = env.fetch(container_sigil, @name)
-        key = @key.run(env, :scalar)
-        @kind == :array ? container.slot(Conv.to_num(key).to_i) : container.slot(Conv.to_str(key))
+      def lvalue(env, context)
+        container = aggregate(env)
+        keys = @key.run(env, @slice ? :list : :scalar)
+        keys = Array(keys).map { |key| key.respond_to?(:get) ? key.get : key }
+        cells = keys.map { |key| slot(container, key) }
+        context == :list ? cells : cells.last
+      end
+
+      def exists?(env)
+        container = aggregate(env)
+        keys(env).all? { |key| container.exists?(key) }
+      end
+
+      def delete(env)
+        container = aggregate(env)
+        keys(env).map { |key| container.delete(key) }
       end
 
       private
 
-      def container_sigil
-        @kind == :array ? :array : :hash
+      def aggregate(env)
+        return @container.aggregate(env, @kind, dereference: @dereference) if @container.respond_to?(:aggregate)
+
+        dereference(@container.lvalue(env, :scalar))
+      end
+
+      def keys(env)
+        values = @key.run(env, @slice ? :list : :scalar)
+        Array(values).map { |key| key.respond_to?(:get) ? key.get : key }
+      end
+
+      def dereference(cell)
+        value = cell.get
+        if value.nil?
+          target = @kind == :array ? PerlArray.new : PerlHash.new
+          value = Ref.new(target)
+          cell.set(value)
+        end
+        expected = @kind == :array ? PerlArray : PerlHash
+        raise PerlError, "Not a #{@kind.to_s.upcase} reference" unless value.is_a?(Ref) && value.target.is_a?(expected)
+
+        value.target
+      end
+
+      def slot(container, key)
+        @kind == :array ? container.slot(Conv.to_num(key).to_i) : container.slot(Conv.to_str(key))
       end
     end
   end
