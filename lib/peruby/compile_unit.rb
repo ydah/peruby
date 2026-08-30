@@ -13,7 +13,9 @@ module Peruby
 
     def compile(source)
       @runtime.with_file(@file) do
-        operation = Compiler.new.compile(Parser.parse(source, file: @file, unit: self))
+        tree = Parser.parse(source, file: @file, unit: self)
+        Validator.validate(tree)
+        operation = Compiler.new.compile(tree)
         @runtime.run_phase(:check)
         @interpreter == :tree ? operation : Op::Compiled.new(operation.to_callable, operation.to_subroutine_callable)
       end

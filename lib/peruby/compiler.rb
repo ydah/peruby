@@ -29,6 +29,7 @@ module Peruby
     def compile_block(node) = Op::Sequence.new(node.statements.map { |item| compile(item) }, scoped: true)
     def compile_nop(_node) = Op::Literal.new(nil)
     def compile_literal(node) = Op::Literal.new(node.value)
+    def compile_bareword(node) = Op::Literal.new(node.value)
     def compile_variable(node) = Op::Variable.new(node.sigil, node.name)
     def compile_dereference(node) = Op::Dereference.new(node.kind, node.name)
     def compile_dereference_expr(node) = Op::DereferenceExpression.new(node.kind, compile(node.expression))

@@ -201,7 +201,7 @@ class Peruby::Parser::Grammar
           words = val[0].value.parts.first.split.map { |word| node(:Literal, word, token: val[0]) }
           result = node(:List, words, token: val[0])
         }
-      | BAREWORD { result = node(:Literal, val[0].value, token: val[0]) }
+      | BAREWORD { result = node(:Bareword, val[0].value, token: val[0]) }
       | PACKAGE_NAME { result = node(:Literal, val[0].value, token: val[0]) }
       | variable
       | SCALAR_DEREF_OPEN expr RBRACE { result = node(:DereferenceExpr, :scalar, val[1], token: val[0]) }

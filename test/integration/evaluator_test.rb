@@ -93,6 +93,14 @@ class EvaluatorTest < Minitest::Test
     assert_equal '1,1,2', execute(source)
   end
 
+  def test_strict_vars_and_subs_are_compile_time_scoped
+    assert_equal '1', execute('use strict; my $x=1; print $x;')
+    assert_raises(Peruby::CompileError) { execute('use strict; $x=1;') }
+    assert_raises(Peruby::CompileError) { execute('use strict; print bareword;') }
+    assert_equal 'ok', execute('use strict; { no strict; $x="ok"; print $x; }')
+    assert_equal 'word', execute('use strict qw(vars); print word;')
+  end
+
   def test_interpolation_and_heredoc
     source = "my $x = 2; print \"value=$x\\n\"; print <<EOT;\nheredoc=$x\nEOT\n"
 

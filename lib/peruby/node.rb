@@ -28,6 +28,7 @@ module Peruby
     define :Program, :statements
     define :Nop
     define :Literal, :value
+    define :Bareword, :value
     define :Variable, :sigil, :name
     define :Unary, :operator, :expression
     define :Binary, :operator, :left, :right
@@ -71,5 +72,7 @@ module Peruby
     define :Require, :expression
     define :Eval, :body, :string
     define :Constant, :name, :value
+
+    Bareword.define_method(:to_sexp) { [:literal, value] }
   end
 end

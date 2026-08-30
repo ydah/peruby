@@ -3607,7 +3607,7 @@ module_eval(<<'.,.,', 'grammar.y', 200)
 
 module_eval(<<'.,.,', 'grammar.y', 203)
   def _reduce_119(val, _values, result)
-     result = node(:Literal, val[0].value, token: val[0])
+     result = node(:Bareword, val[0].value, token: val[0])
     result
   end
 .,.,
