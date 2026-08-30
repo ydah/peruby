@@ -8,7 +8,7 @@ module Peruby
         open close binmode seek tell fileno eof length substr index rindex uc lc ucfirst lcfirst reverse join sprintf
         chomp chop chr ord quotemeta pop shift unshift splice keys values sort defined scalar wantarray abs int sqrt sin
         cos atan2 exp log hex oct rand srand time localtime gmtime sleep pack unpack mkdir rmdir unlink rename link
-        symlink readlink truncate system warn die
+        symlink readlink truncate system warn die sum min max minstr maxstr
       ].freeze
 
       def self.supports?(name) = NAMES.include?(name)
@@ -53,6 +53,11 @@ module Peruby
         when 'sqrt' then Math.sqrt(Conv.to_num(args[0]))
         when 'sin', 'cos', 'exp', 'log' then Math.public_send(@name, Conv.to_num(args[0]))
         when 'atan2' then Math.atan2(Conv.to_num(args[0]), Conv.to_num(args[1]))
+        when 'sum' then list_values(env).sum { |value| Conv.to_num(value) }
+        when 'min' then list_values(env).min_by { |value| Conv.to_num(value) }
+        when 'max' then list_values(env).max_by { |value| Conv.to_num(value) }
+        when 'minstr' then list_values(env).min_by { |value| Conv.to_str(value) }
+        when 'maxstr' then list_values(env).max_by { |value| Conv.to_str(value) }
         when 'hex' then Conv.to_str(args[0]).to_i(16)
         when 'oct' then Conv.to_str(args[0]).to_i(8)
         when 'rand' then rand(args[0] ? Conv.to_num(args[0]) : 1.0)
@@ -246,6 +251,24 @@ module Peruby
         return (Time.now - stat.ctime) / 86_400 if @operator == 'C'
 
         ''
+      end
+    end
+
+    # Compile-time pragmas and registered core modules; loading expands in P12.
+    class Use < Base
+      CORE = %w[strict warnings utf8 feature integer List::Util].freeze
+
+      def initialize(module_name, imports, disable)
+        @module_name = module_name
+        @imports = imports
+        @disable = disable
+      end
+
+      def run(env, context)
+        raise PerlError, "Can't locate #{@module_name.tr('::', '/')}.pm in @INC" unless CORE.include?(@module_name)
+
+        env.fetch(:hash, 'INC').slot("#{@module_name.tr('::', '/')}.pm").set('(peruby internal)') unless @disable
+        context == :list ? [Scalar.new(1)] : 1
       end
     end
   end

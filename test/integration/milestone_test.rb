@@ -40,4 +40,15 @@ class MilestoneTest < Minitest::Test
 
     assert_equal '246:46', output(source)
   end
+
+  def test_m7_pragmas_and_list_util
+    source = <<~'PERL'
+      use strict; use warnings;
+      use List::Util qw(sum max);
+      my @n = (3, 1, 4, 1, 5, 9, 2, 6);
+      printf "sum=%d max=%d\n", sum(@n), max(@n);
+    PERL
+
+    assert_equal "sum=31 max=9\n", output(source)
+  end
 end

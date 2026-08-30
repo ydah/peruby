@@ -10,6 +10,7 @@ class Peruby::Parser::Grammar
         READLINE FILETEST
         SORT MAP GREP FATCOMMA
         POSTFIX
+        USE NO REQUIRE QW
         ASSIGNOP POW REPEAT EQ NE LE GE CMP SEQ SNE SLT SGT SLE SGE SCMP
         ANDAND OROR DORDOR AND OR XOR NOT MATCHOP NOTMATCHOP DOTDOT DOTDOTDOT
         INC DEC REFGEN ARROW
@@ -53,6 +54,8 @@ class Peruby::Parser::Grammar
       | MY variable initializer_opt ';' { result = node(:My, val[1], val[2], token: val[0]) }
       | OUR variable initializer_opt ';' { result = node(:Our, package_variable(val[1]), val[2], token: val[0]) }
       | PACKAGE package_name ';' { @package = val[1]; result = node(:Nop, token: val[0]) }
+      | USE package_name use_args ';' { result = node(:Use, val[1], val[2], false, token: val[0]) }
+      | NO package_name use_args ';' { result = node(:Use, val[1], val[2], true, token: val[0]) }
       | RETURN expr_opt ';' { result = node(:Return, val[1], token: val[0]) }
       | GOTO CODE_VAR ';' { result = node(:Goto, val[1].value, token: val[0]) }
       | PRINT filehandle_opt expr_opt ';' { result = node(:Print, val[1], val[2], token: val[0]) }
@@ -175,6 +178,10 @@ class Peruby::Parser::Grammar
       | SUBST { result = node(:Substitute, val[0].value, token: val[0]) }
       | TRANS { result = node(:Transliterate, val[0].value, token: val[0]) }
       | READLINE { result = node(:Readline, val[0].value, token: val[0]) }
+      | QW {
+          words = val[0].value.parts.first.split.map { |word| node(:Literal, word, token: val[0]) }
+          result = node(:List, words, token: val[0])
+        }
       | BAREWORD { result = node(:Literal, val[0].value, token: val[0]) }
       | PACKAGE_NAME { result = node(:Literal, val[0].value, token: val[0]) }
       | variable
@@ -219,6 +226,10 @@ class Peruby::Parser::Grammar
     package_name
       : BAREWORD { result = val[0].value }
       | PACKAGE_NAME { result = val[0].value }
+
+    use_args
+      : /* empty */ { result = [] }
+      | QW { result = val[0].value.parts.first.split }
   end
 
 ---- header
