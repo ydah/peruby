@@ -100,4 +100,16 @@ class ModuleLoaderTest < Minitest::Test
       assert_equal '42', stdout.string
     end
   end
+
+  def test_use_lib_changes_compile_time_module_search_path
+    Dir.mktmpdir('peruby-lib') do |directory|
+      File.write(File.join(directory, 'FromLib.pm'), 'package FromLib; sub value { 9 } 1;')
+      stdout = StringIO.new
+      source = %(use lib "#{directory}"; use FromLib qw(value); print value();)
+
+      Peruby::CompileUnit.new(runtime: Peruby::Runtime.new(stdout:)).run(source)
+
+      assert_equal '9', stdout.string
+    end
+  end
 end

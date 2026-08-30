@@ -92,7 +92,9 @@ module Peruby
         when 'minstr' then list_values(env).min_by { |value| Conv.to_str(value) }
         when 'maxstr' then list_values(env).max_by { |value| Conv.to_str(value) }
         when 'shuffle' then list_values(env).shuffle
-        when 'uniq' then list_values(env).uniq
+        when 'uniq'
+          seen = {}
+          list_values(env).select { |value| !seen.key?(Conv.to_str(value)) && (seen[Conv.to_str(value)] = true) }
         when 'pairs' then list_values(env).each_slice(2).map { |pair| pair_reference(pair) }
         when 'plan' then env.runtime.test_builder.plan(Conv.to_num(args.last).to_i)
         when 'ok' then env.runtime.test_builder.ok(Conv.truthy?(args[0]), Conv.to_str(args[1]))
@@ -128,7 +130,9 @@ module Peruby
         when 'rmtree' then file_utils.rm_rf(Conv.to_str(args[0])).length
         when 'encode_json' then json.generate(deep_value(args[0]))
         when 'decode_json' then ruby_value(json.parse(Conv.to_str(args[0])))
-        when 'encode', 'decode' then Conv.to_str(args[1]).encode(Conv.to_str(args[0]))
+        when 'encode' then Conv.to_str(args[1]).encode(Conv.to_str(args[0]))
+        when 'decode'
+          Conv.to_str(args[1]).dup.force_encoding(Conv.to_str(args[0])).encode(Encoding::UTF_8)
         when 'md5_hex' then digest::MD5.hexdigest(Conv.to_str(args[0]))
         when 'sha1_hex' then digest::SHA1.hexdigest(Conv.to_str(args[0]))
         when 'sha256_hex' then digest::SHA256.hexdigest(Conv.to_str(args[0]))
@@ -260,6 +264,7 @@ module Peruby
 
         a = env.runtime.stash.glob("#{env.package}::a").scalar
         b = env.runtime.stash.glob("#{env.package}::b").scalar
+        previous = [a.get, b.get]
         result = cells.first.get
         cells.drop(1).each do |cell|
           a.set(result)
@@ -267,6 +272,9 @@ module Peruby
           result = env.runtime.call(code, [], :scalar)
         end
         result
+      ensure
+        a&.set(previous&.first)
+        b&.set(previous&.last)
       end
 
       def pair_reference(pair)
@@ -338,36 +346,46 @@ module Peruby
 
       def data_dumper(env, values)
         terse = Conv.truthy?(env.fetch(:scalar, 'Data::Dumper::Terse').get)
+        seen = {}.compare_by_identity
         values.each_with_index.map do |value, index|
+          label = "$VAR#{index + 1}"
           prefix = terse ? '' : "$VAR#{index + 1} = "
           suffix = terse ? "\n" : ";\n"
-          "#{prefix}#{dump_value(value, prefix.length)}#{suffix}"
+          "#{prefix}#{dump_value(value, prefix.length, seen, label)}#{suffix}"
         end.join
       end
 
-      def dump_value(value, indent)
+      def dump_value(value, indent, seen, label)
         target = value.is_a?(Ref) ? value.target : value
+        if target.is_a?(PerlArray) || target.is_a?(PerlHash)
+          return seen[target] if seen.key?(target)
+
+          seen[target] = label
+        end
         dumped = if target.is_a?(PerlArray)
-                   dump_array(target, indent)
+                   dump_array(target, indent, seen, label)
                  elsif target.is_a?(PerlHash)
-                   dump_hash(target, indent)
+                   dump_hash(target, indent, seen, label)
                  else
                    dump_scalar(target)
                  end
         value.is_a?(Ref) && value.blessed ? "bless( #{dumped}, '#{value.blessed}' )" : dumped
       end
 
-      def dump_array(array, indent)
-        values = array.cells.map { |cell| dump_value(cell&.value, indent + 2) }
+      def dump_array(array, indent, seen, label)
+        values = array.cells.each_with_index.map do |cell, index|
+          dump_value(cell&.value, indent + 2, seen, "#{label}->[#{index}]")
+        end
         return '[]' if values.empty?
 
         "[\n#{values.map { |value| "#{' ' * (indent + 2)}#{value}" }.join(",\n")}\n#{' ' * indent}]"
       end
 
-      def dump_hash(hash, indent)
+      def dump_hash(hash, indent, seen, label)
         values = hash.cells.map do |key, cell|
           quoted = dump_scalar(key)
-          "#{' ' * (indent + 2)}#{quoted} => #{dump_value(cell.value, indent + quoted.length + 6)}"
+          value = dump_value(cell.value, indent + quoted.length + 6, seen, "#{label}->{#{quoted}}")
+          "#{' ' * (indent + 2)}#{quoted} => #{value}"
         end
         return '{}' if values.empty?
 
@@ -802,7 +820,9 @@ module Peruby
         check_version(env, version) if version
         invoke_import(env, imports, suppress)
         alias_imports(env, imports) unless @disable || suppress
-        env.runtime.test_builder.plan(imports.last) if @module_name == 'Test::More' && imports.first == 'tests'
+        if %w[Test::More Test::Simple].include?(@module_name) && imports.first == 'tests'
+          env.runtime.test_builder.plan(imports.last)
+        end
         context == :list ? [Scalar.new(1)] : 1
       end
 

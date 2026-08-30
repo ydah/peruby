@@ -44,9 +44,22 @@ module Peruby
           update_strict(statement, state)
         elsif statement.is_a?(Node::Use) && statement.module_name == 'warnings'
           update_warnings(statement, state)
+        elsif statement.is_a?(Node::Use) && statement.module_name == 'vars'
+          update_vars(statement, state)
         else
           visit(statement, state)
         end
+      end
+    end
+
+    def update_vars(node, state)
+      return if node.disable
+
+      sigils = { '$' => :scalar, '@' => :array, '%' => :hash }
+      node.imports.each do |name|
+        text = name.to_s
+        sigil = sigils[text[0]]
+        state.declared[[sigil, text[1..]]] = :package if sigil && text.length > 1
       end
     end
 
@@ -93,7 +106,11 @@ module Peruby
     end
 
     def visit_element(node, state)
-      visit(node.container, state)
+      container = node.container
+      if container.is_a?(Node::Variable) && container.sigil != node.kind
+        container = Node::Variable.new(node.kind, container.name, container.file, container.line)
+      end
+      visit(container, state)
       visit(node.key, state) unless node.kind == :hash && node.key.is_a?(Node::Bareword)
     end
 

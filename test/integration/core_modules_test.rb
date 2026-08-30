@@ -61,9 +61,9 @@ class CoreModulesIntegrationTest < Minitest::Test
   end
 
   def test_getopt_long_and_parent
-    source = <<~'PERL'
+    source = <<~PERL
       use Getopt::Long qw(GetOptions); @ARGV=("--name=bob","--flag","rest"); my ($name,$flag);
-      GetOptions("name=s"=>\$name,"flag"=>\$flag); print "$name:$flag:@ARGV:";
+      GetOptions("name=s"=>\\$name,"flag"=>\\$flag); print "$name:$flag:@ARGV:";
       package Base; sub value { 7 } package Child; use parent qw(-norequire Base);
       package main; my $child=bless {},"Child"; print $child->value;
     PERL
@@ -72,9 +72,9 @@ class CoreModulesIntegrationTest < Minitest::Test
   end
 
   def test_getopt_long_consumes_separate_typed_value
-    source = <<~'PERL'
+    source = <<~PERL
       use Getopt::Long qw(GetOptions); @ARGV=("--name","bob","--count","3","rest");
-      my ($name,$count); GetOptions("name=s"=>\$name,"count=i"=>\$count);
+      my ($name,$count); GetOptions("name=s"=>\\$name,"count=i"=>\\$count);
       print "$name:$count:@ARGV";
     PERL
 
@@ -96,6 +96,38 @@ class CoreModulesIntegrationTest < Minitest::Test
     Peruby::CompileUnit.new(runtime:, file: 'carp.pl').run('use Carp qw(carp); carp("bad");')
 
     assert_equal "bad at carp.pl line 1.\n", stderr.string
+  end
+
+  def test_data_dumper_handles_recursive_references
+    source = 'use Data::Dumper qw(Dumper); my $value=[]; push @$value,$value; print Dumper($value);'
+
+    assert_equal "$VAR1 = [\n          $VAR1\n        ];\n", output(source)
+  end
+
+  def test_encode_and_decode_distinguish_bytes_from_characters
+    source = <<~PERL
+      use Encode qw(encode decode); my $bytes=encode("ISO-8859-1","é");
+      print unpack("H*",$bytes),":",decode("ISO-8859-1",$bytes);
+    PERL
+
+    assert_equal 'e9:é', output(source)
+  end
+
+  def test_list_util_uniq_stringifies_and_reduce_localizes_a_and_b
+    source = <<~PERL
+      use List::Util qw(reduce uniq); our $a=99; our $b=98;
+      my $sum=reduce { $a+$b } (1,2,3); print "$sum:$a:$b:",join(":",uniq(1,"1",1.0));
+    PERL
+
+    assert_equal '6:99:98:1', output(source)
+  end
+
+  def test_remaining_core_module_entry_points
+    sha = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+    assert_equal sha, output('use Digest::SHA qw(sha256_hex); print sha256_hex("abc");')
+    assert_equal 'a/b', output('use File::Spec qw(catfile); print catfile("a","b");')
+    assert_equal "1..1\nok 1 - simple\n", output('use Test::Simple tests=>1; ok(1,"simple");')
+    assert_equal '1', output('use utf8; use feature qw(state); use integer; use bytes; print 1;')
   end
 
   def test_overload_conversions_operators_and_comparison

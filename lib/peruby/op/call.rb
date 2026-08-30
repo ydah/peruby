@@ -251,6 +251,7 @@ module Peruby
 
       private
 
+      # rubocop:disable-next Metrics/AbcSize
       def static_callable(receiver, scalar_receiver, arguments, no_arguments)
         method = @name
         cached_package = cached_name = cached_super = cached_generation = cached_code = nil

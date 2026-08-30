@@ -293,6 +293,7 @@ class Peruby::Parser::Grammar
       | '(' ')' { result = ['__NO_IMPORT__'] }
       | QW { result = val[0].value.parts.first.split }
       | STRING { result = [literal_value(val[0])] }
+      | ISTRING { result = [literal_value(val[0])] }
 
     overload_tail
       : /* empty */ { result = [] }

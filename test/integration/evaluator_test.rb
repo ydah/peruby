@@ -99,6 +99,7 @@ class EvaluatorTest < Minitest::Test
     assert_raises(Peruby::CompileError) { execute('use strict; print bareword;') }
     assert_equal 'ok', execute('use strict; { no strict; $x="ok"; print $x; }')
     assert_equal 'word', execute('use strict qw(vars); print word;')
+    assert_equal '123', execute('use strict; use vars qw($x @a %h); $x=1; @a=(2); %h=(k=>3); print $x,@a,$h{k};')
   end
 
   def test_warning_categories_and_global_warning_switch
