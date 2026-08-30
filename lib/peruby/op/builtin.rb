@@ -32,6 +32,15 @@ module Peruby
         context == :list ? Array(result).map { |value| Scalar.new(value) } : result
       end
 
+      def lvalue(env, context)
+        return super unless @name == 'substr'
+
+        cell = @arguments.first.lvalue(env, :scalar)
+        offset = Conv.to_num(@arguments[1].run(env, :scalar)).to_i
+        length = @arguments[2] && Conv.to_num(@arguments[2].run(env, :scalar)).to_i
+        SubstringCell.new(cell, offset, length)
+      end
+
       private
 
       # rubocop:disable-next Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/MethodLength, Metrics/PerceivedComplexity
@@ -47,7 +56,7 @@ module Peruby
         when 'ord' then Conv.to_str(args[0]).codepoints.first || 0
         when 'quotemeta' then Regexp.escape(Conv.to_str(args[0]))
         when 'index', 'rindex' then string_index(args)
-        when 'substr' then substring(args)
+        when 'substr' then substring(env, args)
         when 'join' then list_values(env).drop(1).map { |value| Conv.to_str(value) }.join(Conv.to_str(args[0]))
         when 'sprintf' then Sprintf.format(Conv.to_str(args[0]), list_values(env).drop(1))
         when 'reverse' then reverse(env, context)
@@ -197,14 +206,17 @@ module Peruby
         end
       end
 
-      def substring(args)
+      def substring(env, args)
         string = Conv.to_str(args[0])
         offset = Conv.to_num(args[1]).to_i
         length = args[2] && Conv.to_num(args[2]).to_i
         value = length ? string.slice(offset, length) : string.slice(offset..)
         return value unless args.length > 3
 
+        cell = @arguments.first.lvalue(env, :scalar)
+        string = string.dup
         string[offset, length] = Conv.to_str(args[3])
+        cell.set(string)
         value
       end
 
@@ -342,6 +354,27 @@ module Peruby
         when 'rmdir' then Dir.rmdir(Conv.to_str(args[0]))
         when 'unlink' then File.unlink(*args.map { |value| Conv.to_str(value) })
         when 'truncate' then File.truncate(Conv.to_str(args[0]), Conv.to_num(args[1]).to_i)
+        end
+      end
+
+      # Mutable view used when substr appears on the left of an assignment.
+      class SubstringCell
+        def initialize(cell, offset, length)
+          @cell = cell
+          @offset = offset
+          @length = length
+        end
+
+        def get
+          string = Conv.to_str(@cell.get)
+          @length ? string.slice(@offset, @length) : string.slice(@offset..)
+        end
+
+        def set(value)
+          string = Conv.to_str(@cell.get).dup
+          @length ? string[@offset, @length] = Conv.to_str(value) : string[@offset..] = Conv.to_str(value)
+          @cell.set(string)
+          self
         end
       end
     end

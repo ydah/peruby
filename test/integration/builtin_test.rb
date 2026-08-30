@@ -15,6 +15,9 @@ class BuiltinIntegrationTest < Minitest::Test
     assert_equal 'AB:3:bc:1-2-3', output(source)
     assert_equal "hello\n", output('say "hello";')
     assert_equal '2:4', output('print index("banana","na"),":",rindex("banana","na");')
+    assert_equal 'bc:aXYd', output('my $s="abcd"; my $old=substr($s,1,2,"XY"); print $old,":",$s;')
+    assert_equal 'bc:aZZd', output('my $s="abcd"; my $old=substr($s,1,2); substr($s,1,2)="ZZ"; print $old,":",$s;')
+    assert_equal 'bcd:aX', output('my $s="abcd"; my $old=substr($s,1); substr($s,1)="X"; print $old,":",$s;')
   end
 
   def test_array_hash_and_context_builtins
