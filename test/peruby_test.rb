@@ -86,4 +86,49 @@ class PerubyTest < Minitest::Test
     assert_equal 0, Peruby::CLI.run(['--interpreter=tree', '-e', 'my $x=1; $x+=2; print $x;'], out: output)
     assert_equal '3', output.string
   end
+
+  def test_cli_input_loop_options
+    output = StringIO.new
+    input = StringIO.new("a\nb\n")
+
+    assert_equal 0, Peruby::CLI.run(['-n', '-e', 'print uc($_);'], input:, out: output)
+    assert_equal "A\nB\n", output.string
+
+    output.truncate(0)
+    output.rewind
+    input.rewind
+    assert_equal 0, Peruby::CLI.run(['-p', '-l', '-e', '$_=uc($_);'], input:, out: output)
+    assert_equal "A\nB\n", output.string
+  end
+
+  def test_cli_autosplit_and_record_separator
+    output = StringIO.new
+
+    assert_equal 0, Peruby::CLI.run(['-n', '-a', '-l', '-F', ':', '-e', 'print $F[1];'],
+                                    input: StringIO.new("a:b\nc:d\n"), out: output)
+    assert_equal "b\nd\n", output.string
+
+    output.truncate(0)
+    output.rewind
+    assert_equal 0, Peruby::CLI.run(['-0', '-n', '-e', 'print "[$_]";'],
+                                    input: StringIO.new("a\0b\0"), out: output)
+    assert_equal "[a\0][b\0]", output.string
+  end
+
+  def test_cli_module_and_script_switch_options
+    output = StringIO.new
+
+    assert_equal 0, Peruby::CLI.run(['-M', 'List::Util=sum', '-m', 'JSON::PP', '-e', 'print sum(1,2,3);'], out: output)
+    assert_equal '6', output.string
+
+    Tempfile.create(['switches', '.pl']) do |file|
+      file.write('print "$name:$flag";')
+      file.flush
+      output.truncate(0)
+      output.rewind
+
+      assert_equal 0, Peruby::CLI.run(['-s', file.path, '-name=alice', '-flag'], out: output)
+      assert_equal 'alice:1', output.string
+    end
+  end
 end

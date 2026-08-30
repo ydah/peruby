@@ -5,18 +5,19 @@ require 'optparse'
 module Peruby
   # Command-line entry point for the interpreter.
   class CLI
-    def self.run(argv, out: $stdout, err: $stderr)
-      new(argv, out:, err:).run
+    def self.run(argv, input: $stdin, out: $stdout, err: $stderr)
+      new(argv, input:, out:, err:).run
     end
 
-    def initialize(argv, out:, err:)
+    def initialize(argv, input:, out:, err:)
       @argv = argv
+      @input = input
       @out = out
       @err = err
     end
 
     def run
-      parser.parse!(@argv)
+      parser.order!(@argv)
       return 0 if @shown_version
       return dump_tokens if @dump_tokens
       return dump_ast if @dump_ast
@@ -36,7 +37,9 @@ module Peruby
 
     private
 
+    # rubocop:disable-next Metrics/AbcSize
     def parser
+      # rubocop:disable-next Metrics/BlockLength
       OptionParser.new do |options|
         options.banner = 'Usage: peruby [options] [programfile]'
         options.on('-v', '--version', 'Print the version') do
@@ -48,6 +51,18 @@ module Peruby
         options.on('-e CODE', 'Execute one line of program') { |code| @code = code }
         options.on('-E CODE', 'Execute one line with features enabled') { |code| @code = code }
         options.on('-c', 'Check syntax only') { @check = true }
+        options.on('-n', 'Run the program for each input record') { @loop = true }
+        options.on('-p', 'Run and print each input record') { @loop = @print_loop = true }
+        options.on('-l', 'Chomp input and append a newline to print') { @line_end = true }
+        options.on('-a', 'Autosplit input into @F') { @autosplit = true }
+        options.on('-F PATTERN', 'Autosplit pattern') do |pattern|
+          @split_pattern = pattern
+          @autosplit = true
+        end
+        options.on('-0[OCTAL]', 'Set the input record separator') { |octal| @separator = separator(octal) }
+        options.on('-M MODULE', 'Use a module before the program') { |name| (@use_modules ||= []) << name }
+        options.on('-m MODULE', 'Load a module without imports') { |name| (@load_modules ||= []) << name }
+        options.on('-s', 'Set script switches as package variables') { @script_switches = true }
         options.on('-I DIRECTORY', 'Add a module search path') { |path| (@include_paths ||= []) << path }
         options.on('--interpreter MODE', %w[compiled tree], 'Select compiled or tree execution') do |mode|
           @interpreter = mode.to_sym
@@ -72,21 +87,100 @@ module Peruby
       @file = @code ? '-e' : @argv.shift
       raise CompileError, 'no program supplied' unless @file
 
-      source = @code || File.read(@file)
-      @runtime = Runtime.new(stdout: @out, stderr: @err, refcount: @refcount)
-      Array(@include_paths).reverse_each do |path|
-        @runtime.stash.glob('INC').array.cells.unshift(Scalar.new(path))
-      end
+      source = module_prelude + (@code || File.read(@file))
+      @runtime = Runtime.new(stdin: @input, stdout: @out, stderr: @err, refcount: @refcount)
+      configure_runtime
       unit = CompileUnit.new(runtime: @runtime, file: @file, interpreter: @interpreter || :compiled)
       if @check
         unit.compile(source)
         @out.puts "#{@file} syntax OK"
       else
-        unit.run(source)
+        operation = unit.compile(source)
+        @runtime.run_phase(:init)
+        @loop ? run_input_loop(operation) : operation.run(@runtime.env, :void)
       end
       0
     ensure
       @runtime&.shutdown
+    end
+
+    def configure_runtime
+      Array(@include_paths).reverse_each do |path|
+        @runtime.stash.glob('INC').array.cells.unshift(Scalar.new(path))
+      end
+      Array(@load_modules).each { |name| load_module(name) }
+      configure_arguments
+      @runtime.stash.glob('/').scalar.set(record_separator)
+      @runtime.stash.glob('\\').scalar.set("\n") if @line_end
+    end
+
+    def configure_arguments
+      if @script_switches
+        @argv.delete_if do |argument|
+          next false unless argument.match?(/\A-[A-Za-z_]\w*(?:=.*)?\z/)
+
+          name, value = argument.delete_prefix('-').split('=', 2)
+          @runtime.stash.glob(name).scalar.set(value || 1)
+          true
+        end
+      end
+      cells = @argv.map { |argument| Scalar.new(argument) }
+      @runtime.stash.glob('ARGV').array.cells.replace(cells)
+    end
+
+    def load_module(name)
+      if Op::Use::CORE.include?(name)
+        @runtime.stash.glob('INC').hash.slot("#{name.gsub('::', '/')}.pm").set('(peruby internal)')
+      else
+        @runtime.module_loader.require_module(name)
+      end
+    end
+
+    def module_prelude
+      Array(@use_modules).map do |specification|
+        name, imports = specification.split('=', 2)
+        imports ? "use #{name} qw(#{imports.tr(',', ' ')});\n" : "use #{name};\n"
+      end.join
+    end
+
+    def run_input_loop(operation)
+      each_input_record do |record|
+        record = record.delete_suffix(record_separator.to_s) if @line_end && record_separator
+        @runtime.stash.glob('_').scalar.set(record)
+        autosplit(record) if @autosplit
+        operation.run(@runtime.env, :void)
+        @out.print(Conv.to_str(@runtime.stash.glob('_').scalar.get), @line_end ? "\n" : '') if @print_loop
+      end
+    end
+
+    def each_input_record(&block)
+      return each_record(@input, &block) if @argv.empty?
+
+      @argv.each do |path|
+        File.open(path) { |input| each_record(input, &block) }
+      end
+    end
+
+    def each_record(input, &block)
+      return block.call(input.read) unless record_separator
+
+      input.each_line(record_separator, &block)
+    end
+
+    def autosplit(record)
+      fields = @split_pattern ? record.split(RegexpCompiler.compile(@split_pattern)) : record.split
+      @runtime.stash.glob('F').array.cells.replace(fields.map { |field| Scalar.new(field) })
+    end
+
+    def record_separator
+      defined?(@separator) ? @separator : "\n"
+    end
+
+    def separator(octal)
+      value = octal || '0'
+      return nil if value == '777'
+
+      value.to_i(8).chr
     end
   end
 end
