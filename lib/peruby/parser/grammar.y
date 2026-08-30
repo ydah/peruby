@@ -150,6 +150,7 @@ class Peruby::Parser::Grammar
       | REFGEN unary { result = node(:Unary, :reference, val[1], token: val[0]) }
       | NAMED_UNARY unary { result = node(:Call, val[0].value, list_items(val[1]), token: val[0]) }
       | FILETEST unary { result = node(:FileTest, val[0].value, val[1], token: val[0]) }
+      | REQUIRE unary { result = node(:Require, val[1], token: val[0]) }
 
     postfix
       : term

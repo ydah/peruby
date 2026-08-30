@@ -7,8 +7,9 @@ require_relative 'runtime/code'
 module Peruby
   # Process-wide interpreter state.
   class Runtime
-    attr_reader :stash, :stdout, :stderr, :match_state, :mro
+    attr_reader :stash, :stdout, :stderr, :match_state, :mro, :module_loader
 
+    # rubocop:disable-next Metrics/AbcSize
     def initialize(stdin: $stdin, stdout: $stdout, stderr: $stderr, refcount: false)
       @stash = Stash.new
       @stdout = stdout
@@ -18,6 +19,7 @@ module Peruby
       @refcount = refcount
       @objects = {}.compare_by_identity
       @destroyed = {}.compare_by_identity
+      @module_loader = ModuleLoader.new(self)
       @stash.glob('"').scalar.set(' ')
       @stash.glob(',').scalar.set(nil)
       @stash.glob('\\').scalar.set(nil)
@@ -25,6 +27,7 @@ module Peruby
       @stash.glob('STDIN').io = IOHandle.new(stdin)
       @stash.glob('STDOUT').io = IOHandle.new(stdout)
       @stash.glob('STDERR').io = IOHandle.new(stderr)
+      @stash.glob('INC').array.cells << Scalar.new('.')
     end
 
     def env

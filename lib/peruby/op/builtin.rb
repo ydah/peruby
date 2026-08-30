@@ -265,10 +265,23 @@ module Peruby
       end
 
       def run(env, context)
-        raise PerlError, "Can't locate #{@module_name.tr('::', '/')}.pm in @INC" unless CORE.include?(@module_name)
-
-        env.fetch(:hash, 'INC').slot("#{@module_name.tr('::', '/')}.pm").set('(peruby internal)') unless @disable
+        env.runtime.module_loader.require_module(@module_name) unless @disable || CORE.include?(@module_name)
+        if CORE.include?(@module_name) && !@disable
+          env.fetch(:hash, 'INC').slot("#{@module_name.gsub('::', '/')}.pm").set('(peruby internal)')
+        end
         context == :list ? [Scalar.new(1)] : 1
+      end
+    end
+
+    # Runtime require expression.
+    class Require < Base
+      def initialize(expression)
+        @expression = expression
+      end
+
+      def run(env, context)
+        result = env.runtime.module_loader.require_module(@expression.run(env, :scalar))
+        context == :list ? [Scalar.new(result)] : result
       end
     end
   end

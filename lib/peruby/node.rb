@@ -67,5 +67,6 @@ module Peruby
     define :ModifierFor, :expression, :list
     define :Map, :body, :list, :grep
     define :Use, :module_name, :imports, :disable
+    define :Require, :expression
   end
 end
