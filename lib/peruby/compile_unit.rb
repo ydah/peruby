@@ -11,11 +11,22 @@ module Peruby
     end
 
     def compile(source)
-      Compiler.new.compile(Parser.parse(source, file: @file))
+      operation = Compiler.new.compile(Parser.parse(source, file: @file, unit: self))
+      @runtime.run_phase(:check)
+      operation
     end
 
     def run(source, context: :void)
-      compile(source).run(@runtime.env, context)
+      operation = compile(source)
+      @runtime.run_phase(:init)
+      operation.run(@runtime.env, context)
+    end
+
+    def register_phase(kind, block, _token)
+      operation = Compiler.new.compile(block)
+      return operation.run(@runtime.env, :void) if kind == :begin
+
+      @runtime.register_phase(kind, operation)
     end
   end
 end

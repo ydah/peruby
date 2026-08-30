@@ -7,8 +7,8 @@ module Peruby
   module Parser
     module_function
 
-    def parse(source, file: '-e', known_subs: {})
-      Grammar.new.parse(source, file:, known_subs:)
+    def parse(source, file: '-e', known_subs: {}, unit: nil)
+      Grammar.new.parse(source, file:, known_subs:, unit:)
     end
   end
 end

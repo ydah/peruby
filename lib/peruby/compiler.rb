@@ -56,6 +56,7 @@ module Peruby
     def compile_map(node) = Op::Map.new(compile(node.body), compile(node.list), node.grep)
     def compile_use(node) = Op::Use.new(node.module_name, node.imports, node.disable)
     def compile_require(node) = Op::Require.new(compile(node.expression))
+    def compile_eval(node) = Op::Eval.new(compile(node.body), node.string, file: node.file)
 
     def compile_my(node)
       initializer = node.initializer && compile(node.initializer)

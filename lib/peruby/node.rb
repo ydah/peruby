@@ -68,5 +68,6 @@ module Peruby
     define :Map, :body, :list, :grep
     define :Use, :module_name, :imports, :disable
     define :Require, :expression
+    define :Eval, :body, :string
   end
 end

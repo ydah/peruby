@@ -56,5 +56,28 @@ module Peruby
         nil
       end
     end
+
+    # Block and string eval sharing the current lexical environment.
+    class Eval < Base
+      def initialize(body, string, file: '-e')
+        @body = body
+        @string = string
+        @file = file
+      end
+
+      def run(env, context)
+        env.fetch(:scalar, '@').set('')
+        operation = if @string
+                      source = Conv.to_str(@body.run(env, :scalar))
+                      Compiler.new.compile(Parser.parse(source, file: @file))
+                    else
+                      @body
+                    end
+        operation.run(env, context)
+      rescue Error => e
+        env.fetch(:scalar, '@').set(e.message)
+        context == :list ? [] : nil
+      end
+    end
   end
 end

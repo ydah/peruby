@@ -20,6 +20,7 @@ module Peruby
       @objects = {}.compare_by_identity
       @destroyed = {}.compare_by_identity
       @module_loader = ModuleLoader.new(self)
+      @phases = Hash.new { |phases, name| phases[name] = [] }
       @stash.glob('"').scalar.set(' ')
       @stash.glob(',').scalar.set(nil)
       @stash.glob('\\').scalar.set(nil)
@@ -75,7 +76,18 @@ module Peruby
     end
 
     def shutdown
+      run_phase(:end, reverse: true)
       @objects.each_key { |reference| destroy(reference) }
+    end
+
+    def register_phase(kind, operation)
+      @phases[kind] << operation
+    end
+
+    def run_phase(kind, reverse: false)
+      operations = @phases.delete(kind) || []
+      operations.reverse! if reverse
+      operations.each { |operation| operation.run(env, :void) }
     end
 
     def destroy(reference)

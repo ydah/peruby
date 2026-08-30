@@ -11,6 +11,7 @@ class Peruby::Parser::Grammar
         SORT MAP GREP FATCOMMA
         POSTFIX
         USE NO REQUIRE QW
+        BEGIN CHECK INIT END EVAL
         ASSIGNOP POW REPEAT EQ NE LE GE CMP SEQ SNE SLT SGT SLE SGE SCMP
         ANDAND OROR DORDOR AND OR XOR NOT MATCHOP NOTMATCHOP DOTDOT DOTDOTDOT
         INC DEC REFGEN ARROW
@@ -56,6 +57,10 @@ class Peruby::Parser::Grammar
       | PACKAGE package_name ';' { @package = val[1]; result = node(:Nop, token: val[0]) }
       | USE package_name use_args ';' { result = node(:Use, val[1], val[2], false, token: val[0]) }
       | NO package_name use_args ';' { result = node(:Use, val[1], val[2], true, token: val[0]) }
+      | BEGIN block { phase(:begin, val[1], val[0]); result = node(:Nop, token: val[0]) }
+      | CHECK block { phase(:check, val[1], val[0]); result = node(:Nop, token: val[0]) }
+      | INIT block { phase(:init, val[1], val[0]); result = node(:Nop, token: val[0]) }
+      | END block { phase(:end, val[1], val[0]); result = node(:Nop, token: val[0]) }
       | RETURN expr_opt ';' { result = node(:Return, val[1], token: val[0]) }
       | GOTO CODE_VAR ';' { result = node(:Goto, val[1].value, token: val[0]) }
       | PRINT filehandle_opt expr_opt ';' { result = node(:Print, val[1], val[2], token: val[0]) }
@@ -151,6 +156,8 @@ class Peruby::Parser::Grammar
       | NAMED_UNARY unary { result = node(:Call, val[0].value, list_items(val[1]), token: val[0]) }
       | FILETEST unary { result = node(:FileTest, val[0].value, val[1], token: val[0]) }
       | REQUIRE unary { result = node(:Require, val[1], token: val[0]) }
+      | EVAL block { result = node(:Eval, val[1], false, token: val[0]) }
+      | EVAL unary { result = node(:Eval, val[1], true, token: val[0]) }
 
     postfix
       : term
@@ -244,10 +251,15 @@ module Peruby
 end
 
 ---- inner
-def parse(source, file: '-e', known_subs: {})
+def parse(source, file: '-e', known_subs: {}, unit: nil)
   @package = 'main'
+  @unit = unit
   @tokens = Lexer.new(source, file:, known_subs:).each
   do_parse
+end
+
+def phase(kind, block, token)
+  @unit&.register_phase(kind, block, token)
 end
 
 def qualify(name)
