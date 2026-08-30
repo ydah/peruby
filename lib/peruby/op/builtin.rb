@@ -114,9 +114,9 @@ module Peruby
         when 'looks_like_number' then Conv::NUM_RE.match?(Conv.to_str(args[0])) ? 1 : ''
         when 'floor', 'ceil' then Conv.to_num(args[0]).public_send(@name)
         when 'fmod' then Conv.to_num(args[0]) % Conv.to_num(args[1])
-        when 'strftime' then Time.at(Conv.to_num(args[1] || Time.now.to_i)).strftime(Conv.to_str(args[0]))
+        when 'strftime' then posix_strftime(args)
         when 'INT_MAX' then (2**31) - 1
-        when 'Dumper' then deep_value(args[0]).inspect
+        when 'Dumper' then data_dumper(env, list_values(env))
         when 'basename' then File.basename(Conv.to_str(args[0]))
         when 'dirname' then File.dirname(Conv.to_str(args[0]))
         when 'catfile', 'catdir' then File.join(*args.map { |value| Conv.to_str(value) })
@@ -133,8 +133,10 @@ module Peruby
         when 'sha1_hex' then digest::SHA1.hexdigest(Conv.to_str(args[0]))
         when 'sha256_hex' then digest::SHA256.hexdigest(Conv.to_str(args[0]))
         when 'dclone' then ruby_value(deep_value(args[0]))
-        when 'carp', 'cluck' then env.runtime.stderr.puts(Conv.to_str(args[0])) && 1
-        when 'croak', 'confess' then raise PerlError, Conv.to_str(args[0])
+        when 'carp', 'cluck'
+          env.runtime.emit_warning(Conv.to_str(args[0]), file: @file, line: @line)
+          1
+        when 'croak', 'confess', 'die' then env.runtime.die(list_values(env), file: @file, line: @line)
         when 'hex' then Conv.to_str(args[0]).to_i(16)
         when 'oct' then Conv.to_str(args[0]).to_i(8)
         when 'rand' then rand(args[0] ? Conv.to_num(args[0]) : 1.0)
@@ -187,7 +189,6 @@ module Peruby
         when 'SEEK_SET', 'SEEK_CUR', 'SEEK_END' then IO.const_get(@name)
         when 'EACCES', 'ENOENT' then Errno.const_get(@name)::Errno
         when 'warn' then warn_message(env)
-        when 'die' then env.runtime.die(list_values(env), file: @file, line: @line)
         end
       rescue SystemCallError, IOError => e
         env.fetch(:scalar, '!').set(Dualvar.new(e.errno || 0, e.message))
@@ -296,20 +297,88 @@ module Peruby
 
       def get_options(env)
         specifications = list_values(env).each_slice(2).to_h
-        env.fetch(:array, 'ARGV').cells.delete_if { |cell| consume_option?(cell, specifications) }
+        cells = env.fetch(:array, 'ARGV').cells
+        index = 0
+        while index < cells.length
+          consumed = consume_option(cells, index, specifications)
+          consumed ? cells.slice!(index, consumed) : index += 1
+        end
         1
       end
 
-      def consume_option?(cell, specifications)
-        option, inline = Conv.to_str(cell.get).delete_prefix('--').split('=', 2)
-        spec, target = specifications.find do |name, _value|
-          name.to_s.sub(/[=!:].*\z/, '') == option.delete_prefix('no-')
-        end
-        return false unless spec && target.is_a?(Ref) && target.target.is_a?(Scalar)
+      # rubocop:disable-next Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+      def consume_option(cells, index, specifications)
+        argument = Conv.to_str(cells[index].get)
+        return unless argument.start_with?('--')
 
-        value = inline || (!spec.to_s.include?('=') && !option.start_with?('no-') ? 1 : '')
+        option, inline = argument.delete_prefix('--').split('=', 2)
+        spec, target = specifications.find do |name, _value|
+          name.to_s.sub(/[=!:].*\z/, '').split('|').include?(option.delete_prefix('no-'))
+        end
+        return unless spec && target.is_a?(Ref) && target.target.is_a?(Scalar)
+
+        takes_value = spec.to_s.match?(/[=:][sif]\z/)
+        following = cells[index + 1]&.get if takes_value && inline.nil?
+        return if takes_value && inline.nil? && following.nil?
+
+        value = inline || following || (option.start_with?('no-') ? '' : 1)
+        value = Conv.to_num(value).to_i if spec.to_s.end_with?('=i', ':i')
+        value = Conv.to_num(value) if spec.to_s.end_with?('=f', ':f')
         target.target.set(value)
-        true
+        takes_value && inline.nil? ? 2 : 1
+      end
+
+      def posix_strftime(args)
+        format = Conv.to_str(args[0])
+        return Time.at(Conv.to_num(args[1] || Time.now.to_i)).strftime(format) if args.length < 7
+
+        second, minute, hour, day, month, year = args.drop(1).first(6).map { |value| Conv.to_num(value).to_i }
+        Time.local(year + 1900, month + 1, day, hour, minute, second).strftime(format)
+      end
+
+      def data_dumper(env, values)
+        terse = Conv.truthy?(env.fetch(:scalar, 'Data::Dumper::Terse').get)
+        values.each_with_index.map do |value, index|
+          prefix = terse ? '' : "$VAR#{index + 1} = "
+          suffix = terse ? "\n" : ";\n"
+          "#{prefix}#{dump_value(value, prefix.length)}#{suffix}"
+        end.join
+      end
+
+      def dump_value(value, indent)
+        target = value.is_a?(Ref) ? value.target : value
+        dumped = if target.is_a?(PerlArray)
+                   dump_array(target, indent)
+                 elsif target.is_a?(PerlHash)
+                   dump_hash(target, indent)
+                 else
+                   dump_scalar(target)
+                 end
+        value.is_a?(Ref) && value.blessed ? "bless( #{dumped}, '#{value.blessed}' )" : dumped
+      end
+
+      def dump_array(array, indent)
+        values = array.cells.map { |cell| dump_value(cell&.value, indent + 2) }
+        return '[]' if values.empty?
+
+        "[\n#{values.map { |value| "#{' ' * (indent + 2)}#{value}" }.join(",\n")}\n#{' ' * indent}]"
+      end
+
+      def dump_hash(hash, indent)
+        values = hash.cells.map do |key, cell|
+          quoted = dump_scalar(key)
+          "#{' ' * (indent + 2)}#{quoted} => #{dump_value(cell.value, indent + quoted.length + 6)}"
+        end
+        return '{}' if values.empty?
+
+        "{\n#{values.join(",\n")}\n#{' ' * indent}}"
+      end
+
+      def dump_scalar(value)
+        return 'undef' if value.nil?
+        return Conv.to_str(value) if value.is_a?(Numeric)
+
+        "'#{Conv.to_str(value).gsub('\\', '\\\\').gsub("'", "\\\\'")}'"
       end
 
       def like?(value, pattern)
@@ -767,11 +836,16 @@ module Peruby
       end
 
       def alias_imports(env, imports)
-        imports.each do |name|
+        names = if imports.empty?
+                  env.runtime.stash.glob("#{@module_name}::EXPORT").array.cells.map(&:get)
+                else
+                  imports
+                end
+        names.each do |name|
           code = env.runtime.stash.fetch("#{@module_name}::#{name}")&.code
           env.runtime.stash.glob("#{@package}::#{name}").code = code if code
         end
-        env.runtime.stash.touch unless imports.empty?
+        env.runtime.stash.touch unless names.empty?
       end
 
       def configure_inc(env, imports)

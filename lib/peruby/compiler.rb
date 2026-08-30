@@ -133,8 +133,13 @@ module Peruby
       return Op::Delete.new(compile(node.arguments.first)) if node.name == 'delete'
       return Op::Bless.new(node.arguments.map { |item| compile(item) }) if node.name == 'bless'
       return Op::Undef.new(compile(node.arguments.first)) if node.name == 'undef'
-      if Op::Builtin.supports?(node.name)
-        return Op::Builtin.new(node.name, node.arguments.map { |item| compile(item) }, file: node.file, line: node.line)
+
+      builtin_name = node.name.rpartition('::').last
+      builtin_module = node.name.rpartition('::').first
+      core_builtin = builtin_module.empty? || ModuleLoader::INTERNAL_MODULES.include?(builtin_module)
+      if core_builtin && Op::Builtin.supports?(builtin_name)
+        arguments = node.arguments.map { |item| compile(item) }
+        return Op::Builtin.new(builtin_name, arguments, file: node.file, line: node.line)
       end
 
       Op::Call.new(node.name, Op::List.new(node.arguments.map { |item| compile(item) }))

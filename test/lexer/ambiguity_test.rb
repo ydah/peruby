@@ -75,4 +75,20 @@ class AmbiguityTest < Minitest::Test
     assert_operator cases.size, :>, 150
     cases.each { |parts| assert_operator lex(parts.join(' ')).size, :>=, 3 }
   end
+
+  def test_perlfunc_names_are_classified
+    names = %w[
+      atan2 chmod chroot cos evalbytes getc getpriority getpwuid getgrgid getservbyname gethostbyaddr getnetbyaddr
+      getprotobynumber getservbyport getpwent getgrent gethostent getnetent getprotoent getservent setpwent setgrent
+      sethostent setnetent setprotoent setservent endpwent endgrent endhostent endnetent endprotoent endservent import
+      index rand rewinddir setpriority study vec write
+    ]
+
+    names.each { |name| refute_nil Peruby::Lexer::Keywords.type(name, :term), name }
+  end
+
+  def test_qualified_subroutine_call_is_not_a_package_method_receiver
+    assert_equal %i[FUNC ( NUMBER )], types('POSIX::floor(2.9)')
+    assert_equal %i[USE PACKAGE_NAME ( ) ;], types('use POSIX ();')
+  end
 end

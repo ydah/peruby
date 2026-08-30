@@ -12,6 +12,7 @@ module Peruby
 
         literal, value = scanned
         advance(literal)
+        @module_name_pending = false
         @state.term!
         [literal.start_with?('v') ? :VERSION : :NUMBER, value]
       end
@@ -88,7 +89,14 @@ module Peruby
 
         advance(word)
         sub_name = @sub_name_pending
-        type = sub_name ? :SUB_NAME : word_type(word)
+        type = if @module_name_pending && word != 'constant'
+                 @module_name_pending = false
+                 :PACKAGE_NAME
+               else
+                 @module_name_pending = false if word == 'constant'
+                 sub_name ? :SUB_NAME : word_type(word)
+               end
+        @module_name_pending = true if %i[USE NO].include?(type)
         expression = scan_map_expression(type)
         return expression if expression
 
@@ -157,6 +165,7 @@ module Peruby
         [:PROTOTYPE, value]
       end
 
+      # rubocop:disable-next Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
       def word_type(word)
         callable = Keywords::NAMED_UNARY.include?(word) || Keywords::LISTOP.include?(word)
         return :FUNC if callable && remaining.lstrip.start_with?('(')
@@ -172,6 +181,7 @@ module Peruby
         end
         return :FILEHANDLE if @indirect_print && word.match?(/\A[A-Z][A-Z0-9_]*\z/)
         return :STRING if remaining.lstrip.start_with?('=>')
+        return :FUNC if word.include?('::') && remaining.lstrip.start_with?('(')
         return :PACKAGE_NAME if word.include?('::') || remaining.lstrip.start_with?('->')
         return :FUNC if remaining.lstrip.start_with?('(')
 

@@ -85,4 +85,19 @@ class ModuleLoaderTest < Minitest::Test
 
     assert_equal '8', stdout.string
   end
+
+  def test_exporter_style_default_exports
+    Dir.mktmpdir('peruby-exporter') do |directory|
+      File.write(File.join(directory, 'DefaultExport.pm'), <<~PERL)
+        package DefaultExport; use Exporter qw(import); our @EXPORT=qw(answer); sub answer { 42 } 1;
+      PERL
+      stdout = StringIO.new
+      runtime = Peruby::Runtime.new(stdout:)
+      runtime.stash.glob('INC').array.cells.unshift(Peruby::Scalar.new(directory))
+
+      Peruby::CompileUnit.new(runtime:).run('use DefaultExport; print answer();')
+
+      assert_equal '42', stdout.string
+    end
+  end
 end

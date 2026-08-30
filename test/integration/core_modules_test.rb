@@ -26,7 +26,8 @@ class CoreModulesIntegrationTest < Minitest::Test
     PERL
 
     assert_equal '2:3:b.txt:/a', output(source)
-    assert_equal '[1, 2]', output('use Data::Dumper qw(Dumper); print Dumper([1,2]);')
+    assert_equal "$VAR1 = [\n          1,\n          2\n        ];\n",
+                 output('use Data::Dumper qw(Dumper); print Dumper([1,2]);')
   end
 
   def test_json_digest_and_clone
@@ -68,6 +69,33 @@ class CoreModulesIntegrationTest < Minitest::Test
     PERL
 
     assert_equal 'bob:1:rest:7', output(source)
+  end
+
+  def test_getopt_long_consumes_separate_typed_value
+    source = <<~'PERL'
+      use Getopt::Long qw(GetOptions); @ARGV=("--name","bob","--count","3","rest");
+      my ($name,$count); GetOptions("name=s"=>\$name,"count=i"=>\$count);
+      print "$name:$count:@ARGV";
+    PERL
+
+    assert_equal 'bob:3:rest', output(source)
+  end
+
+  def test_posix_strftime_uses_perl_broken_down_time_arguments
+    assert_equal '2000-01-01', output('use POSIX qw(strftime); print strftime("%Y-%m-%d",0,0,0,1,0,100);')
+  end
+
+  def test_core_module_functions_allow_qualified_calls
+    assert_equal '2', output('use POSIX (); print POSIX::floor(2.9);')
+  end
+
+  def test_carp_includes_the_call_location
+    stderr = StringIO.new
+    runtime = Peruby::Runtime.new(stderr:)
+
+    Peruby::CompileUnit.new(runtime:, file: 'carp.pl').run('use Carp qw(carp); carp("bad");')
+
+    assert_equal "bad at carp.pl line 1.\n", stderr.string
   end
 
   def test_overload_conversions_operators_and_comparison
