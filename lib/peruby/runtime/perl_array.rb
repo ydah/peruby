@@ -43,6 +43,15 @@ module Peruby
       @cells.size
     end
 
+    def list
+      @cells.each_index.map do |index|
+        @cells[index] || begin
+          cell = Scalar.new { @cells[index] = cell }
+          cell
+        end
+      end
+    end
+
     def last_index
       size - 1
     end

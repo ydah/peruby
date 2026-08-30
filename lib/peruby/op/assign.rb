@@ -76,8 +76,8 @@ module Peruby
           return Conv.norm_int(left + right) if @operator == :'+='
           return Conv.norm_int(left - right) if @operator == :'-='
           return Conv.norm_int(left * right) if @operator == :'*='
-          return left.fdiv(right) if @operator == :'/='
-          return left % right if @operator == :'%='
+          return Conv.divide(left, right) if @operator == :'/='
+          return Conv.modulo(left, right) if @operator == :'%='
         end
         assigned_value(left, right)
       end
@@ -101,16 +101,16 @@ module Peruby
         when '+=' then Conv.norm_int(Conv.to_num(left) + Conv.to_num(right))
         when '-=' then Conv.norm_int(Conv.to_num(left) - Conv.to_num(right))
         when '*=' then Conv.norm_int(Conv.to_num(left) * Conv.to_num(right))
-        when '/=' then Conv.to_num(left).fdiv(Conv.to_num(right))
-        when '%=' then Conv.to_num(left) % Conv.to_num(right)
+        when '/=' then Conv.divide(left, right)
+        when '%=' then Conv.modulo(left, right)
         when '.=' then Conv.to_str(left) + Conv.to_str(right)
-        when 'x=' then Conv.to_str(left) * Conv.to_num(right).to_i
+        when 'x=' then Conv.repeat(left, right)
         when '**=' then Conv.norm_int(Conv.to_num(left)**Conv.to_num(right))
         when '<<=' then Conv.to_num(left).to_i << Conv.to_num(right).to_i
         when '>>=' then Conv.to_num(left).to_i >> Conv.to_num(right).to_i
-        when '&=' then Conv.to_num(left).to_i & Conv.to_num(right).to_i
-        when '|=' then Conv.to_num(left).to_i | Conv.to_num(right).to_i
-        when '^=' then Conv.to_num(left).to_i ^ Conv.to_num(right).to_i
+        when '&=' then Conv.bitwise(:&, left, right)
+        when '|=' then Conv.bitwise(:|, left, right)
+        when '^=' then Conv.bitwise(:^, left, right)
         end
       end
 

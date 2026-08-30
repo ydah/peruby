@@ -47,4 +47,14 @@ class ReferenceIntegrationTest < Minitest::Test
     assert_equal 'a:1:b:2', output('$,=":"; my %h=(a,1,b,2); print %h{a,b};')
     assert_equal '1:b:3:d', output('$,=":"; my @a=(a,b,c,d); print %a[1,3];')
   end
+
+  def test_delete_array_slice_preserves_safe_undef_cells
+    source = <<~PERL
+      my @a=(0,1,2,3); my @deleted=delete @a[1,3];
+      print join(":",@deleted),"|",join(":",map { defined($_) ? $_ : "u" } @a),"|";
+      map { $_=9 unless defined($_) } @a; print join(":",@a);
+    PERL
+
+    assert_equal '1:3|0:u:2|0:9:2', output(source)
+  end
 end

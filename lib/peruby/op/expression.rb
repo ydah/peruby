@@ -18,7 +18,7 @@ module Peruby
           return context == :list ? [Scalar.new(overloaded)] : overloaded if found
         end
         operations = { negate: -> { -Conv.to_num(value) }, positive: -> { Conv.to_num(value) },
-                       not: -> { Conv.truthy?(value) ? '' : 1 }, bit_not: -> { ~Conv.to_num(value).to_i } }
+                       not: -> { Conv.truthy?(value) ? '' : 1 }, bit_not: -> { Conv.bit_not(value) } }
         result = operations.fetch(@operator).call
         context == :list ? [Scalar.new(result)] : result
       end
@@ -96,25 +96,28 @@ module Peruby
         :+ => ->(left, right) { Conv.norm_int(Conv.to_num(left) + Conv.to_num(right)) },
         :- => ->(left, right) { Conv.norm_int(Conv.to_num(left) - Conv.to_num(right)) },
         :* => ->(left, right) { Conv.norm_int(Conv.to_num(left) * Conv.to_num(right)) },
-        divide: ->(left, right) { Conv.to_num(left).fdiv(Conv.to_num(right)) },
-        modulo: ->(left, right) { Conv.to_num(left) % Conv.to_num(right) },
+        divide: ->(left, right) { Conv.divide(left, right) },
+        modulo: ->(left, right) { Conv.modulo(left, right) },
         pow: ->(left, right) { Conv.norm_int(Conv.to_num(left)**Conv.to_num(right)) },
         concat: ->(left, right) { Conv.to_str(left) + Conv.to_str(right) },
-        repeat: ->(left, right) { Conv.to_str(left) * Conv.to_num(right).to_i },
+        repeat: ->(left, right) { Conv.repeat(left, right) },
         left_shift: ->(left, right) { Conv.to_num(left).to_i << Conv.to_num(right).to_i },
         right_shift: ->(left, right) { Conv.to_num(left).to_i >> Conv.to_num(right).to_i },
-        bit_and: ->(left, right) { Conv.to_num(left).to_i & Conv.to_num(right).to_i },
-        bit_or: ->(left, right) { Conv.to_num(left).to_i | Conv.to_num(right).to_i },
-        bit_xor: ->(left, right) { Conv.to_num(left).to_i ^ Conv.to_num(right).to_i }
+        bit_and: ->(left, right) { Conv.bitwise(:&, left, right) },
+        bit_or: ->(left, right) { Conv.bitwise(:|, left, right) },
+        bit_xor: ->(left, right) { Conv.bitwise(:^, left, right) }
       }.freeze
 
       def initialize(operator, left, right)
         @operator = operator
         @left = left
         @right = right
+        @flip_flops = ObjectSpace::WeakMap.new if range?
       end
 
       def run(env, context)
+        return run_range(env, context) if range?
+
         result = if %i[and or defined_or].include?(@operator)
                    short_circuit(env)
                  elsif @operator == :xor
@@ -126,6 +129,8 @@ module Peruby
       end
 
       def to_callable
+        return super if range?
+
         scalar = scalar_callable
         lambda do |env, context|
           result = scalar.call(env)
@@ -134,6 +139,8 @@ module Peruby
       end
 
       def scalar_callable
+        return ->(env) { scalar_range(env) } if range?
+
         left = child_scalar(@left)
         right = child_scalar(@right)
         return ->(env) { compiled_scalar_short_circuit(env, left, right) } if %i[and or defined_or].include?(@operator)
@@ -163,8 +170,8 @@ module Peruby
           return Conv.norm_int(left + right) if @operator == :+
           return Conv.norm_int(left - right) if @operator == :-
           return Conv.norm_int(left * right) if @operator == :*
-          return left.fdiv(right) if @operator == :divide
-          return left % right if @operator == :modulo
+          return Conv.divide(left, right) if @operator == :divide
+          return Conv.modulo(left, right) if @operator == :modulo
           return Conv.norm_int(left**right) if @operator == :pow
           return compiled_numeric_comparison(left, right) if @operator.to_s.start_with?('num_')
         end
@@ -215,7 +222,6 @@ module Peruby
         end
         return compare(left, right, env) if @operator.to_s.start_with?('num_', 'str_')
         return Conv.truthy?(left) ^ Conv.truthy?(right) ? 1 : '' if @operator == :xor
-        return range(left, right) if %i[range range_exclusive].include?(@operator)
 
         raise PerlError, "Unsupported binary operator #{@operator}"
       end
@@ -265,7 +271,46 @@ module Peruby
         value
       end
 
-      def range(left, right)
+      def range? = %i[range range_exclusive].include?(@operator)
+
+      def run_range(env, context)
+        result = if context == :list
+                   range_values(@left.run(env, :scalar), @right.run(env, :scalar))
+                 else
+                   scalar_range(env)
+                 end
+        context == :list ? result.map { |value| Scalar.new(value) } : result
+      end
+
+      # perlop: in scalar context .. and ... are stateful flip-flops, not list constructors.
+      def scalar_range(env)
+        owner = env.state_owner || env.runtime
+        count = @flip_flops[owner]
+        unless count
+          return '' unless Conv.truthy?(@left.run(env, :scalar))
+
+          count = 1
+          return finish_flip_flop(owner, count) if @operator == :range && Conv.truthy?(@right.run(env, :scalar))
+
+          @flip_flops[owner] = count
+          return count
+        end
+
+        count += 1
+        return finish_flip_flop(owner, count) if Conv.truthy?(@right.run(env, :scalar))
+
+        @flip_flops[owner] = count
+        count
+      end
+
+      def finish_flip_flop(owner, count)
+        @flip_flops[owner] = nil
+        "#{count}E0"
+      end
+
+      def range_values(left, right)
+        return (Conv.to_str(left)..Conv.to_str(right)).to_a if left.is_a?(String) || right.is_a?(String)
+
         (Conv.to_num(left).to_i..Conv.to_num(right).to_i).to_a
       end
     end

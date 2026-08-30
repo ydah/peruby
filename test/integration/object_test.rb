@@ -77,6 +77,12 @@ class ObjectIntegrationTest < Minitest::Test
     assert_equal '', output(source)
   end
 
+  def test_print_class_method_receiver_is_not_an_indirect_filehandle
+    source = 'package A; sub AUTOLOAD { $AUTOLOAD } package main; print A->missing;'
+
+    assert_equal 'A::missing', output(source)
+  end
+
   def test_goto_subroutine_preserves_arguments
     source = 'sub target { print $_[0]; } sub wrapper { goto &target; } wrapper("kept");'
 

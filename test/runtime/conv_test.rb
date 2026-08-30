@@ -59,6 +59,22 @@ class ConvTest < Minitest::Test
     end
   end
 
+  def test_classic_string_and_numeric_bitwise_operations
+    assert_equal 'a', Peruby::Conv.bitwise(:|, 'A', ' ')
+    assert_equal "\x03", Peruby::Conv.bitwise(:^, '1', '2')
+    assert_equal 1, Peruby::Conv.bitwise(:|, 'A', 1)
+    assert_equal "\xBE".b, Peruby::Conv.bit_not('A')
+    assert_equal(-124, Peruby::Conv.bit_not(123))
+  end
+
+  def test_arithmetic_error_and_repeat_edges
+    assert_equal 2.5, Peruby::Conv.divide(5, 2)
+    assert_equal 1, Peruby::Conv.modulo(5, 2)
+    assert_equal '', Peruby::Conv.repeat('x', -1)
+    assert_raises(Peruby::PerlError) { Peruby::Conv.divide(1, 0) }
+    assert_raises(Peruby::PerlError) { Peruby::Conv.modulo(1, 0) }
+  end
+
   def test_reference_overloads_and_regexp_flags_cover_conversion_branches
     runtime = Object.new
     responses = { 'bool' => [true, 0], '0+' => [true, '4'], '""' => [true, 'shown'] }

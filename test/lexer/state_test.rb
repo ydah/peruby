@@ -31,4 +31,17 @@ class StateTest < Minitest::Test
 
     assert_match(/Unmatched \( at test\.pl line 1/, error.message)
   end
+
+  def test_anonymous_subroutine_is_a_term_at_eof
+    tokens = Peruby::Lexer.new('sub {2}', implicit_semicolon: true).tokens
+
+    assert_equal %i[SUB { NUMBER ; } ;], tokens.map(&:type)
+  end
+
+  def test_arrow_state_ends_after_code_and_dynamic_method_calls
+    source = '$code->(); my $x; $object->$method(); my $y;'
+    my_tokens = Peruby::Lexer.new(source).tokens.count { |token| token.type == :MY }
+
+    assert_equal 2, my_tokens
+  end
 end

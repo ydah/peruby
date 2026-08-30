@@ -200,6 +200,8 @@ module Peruby
       !@warnings.empty? || Conv.truthy?(@warning_switch.get)
     end
 
+    def warning_categories = @warnings.dup
+
     def warning(category, message)
       return unless warning_enabled?(category)
 

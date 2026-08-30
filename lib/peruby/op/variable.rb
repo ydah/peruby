@@ -22,6 +22,7 @@ module Peruby
         lambda do |env, context|
           value = lookup.call(env)
           return value.list if context == :list && value.is_a?(PerlHash)
+          return value.list if context == :list && value.is_a?(PerlArray)
           return value.cells.dup if context == :list && value.respond_to?(:cells)
           return [value] if context == :list
           return value.size if @sigil == :array
@@ -52,6 +53,7 @@ module Peruby
 
       def result(value, context)
         return value.list if context == :list && value.is_a?(PerlHash)
+        return value.list if context == :list && value.is_a?(PerlArray)
         return value.cells.dup if context == :list && value.respond_to?(:cells)
         return [value] if context == :list
         return value.size if @sigil == :array
@@ -68,6 +70,8 @@ module Peruby
       def argument_cells(env)
         value = lookup(env)
         return value.list if value.is_a?(PerlHash)
+
+        return value.list if value.is_a?(PerlArray)
 
         value.respond_to?(:cells) ? value.cells.dup : [value]
       end
@@ -162,6 +166,7 @@ module Peruby
         return value.get if @kind == :scalar && context != :list
         return [value] if @kind == :scalar
         return value.list if context == :list && value.is_a?(PerlHash)
+        return value.list if context == :list && value.is_a?(PerlArray)
         return value.cells.dup if context == :list && value.respond_to?(:cells)
         return value.size if value.respond_to?(:size)
 
@@ -219,6 +224,7 @@ module Peruby
         return value.get if @kind == :scalar && context != :list
         return [value] if @kind == :scalar
         return value.list if context == :list && value.is_a?(PerlHash)
+        return value.list if context == :list && value.is_a?(PerlArray)
         return value.cells.dup if context == :list && value.respond_to?(:cells)
         return value.size if value.respond_to?(:size)
 

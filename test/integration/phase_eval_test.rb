@@ -44,6 +44,31 @@ class PhaseEvalIntegrationTest < Minitest::Test
                                     print $Foo::x,":",Foo->value,":",$main::x;))
   end
 
+  def test_string_eval_uses_compile_pipeline_and_inherits_pragmas
+    source = <<~PERL
+      my $x=1; eval q{BEGIN {$x=2} $x++;}; print $x,":",$@;
+      my $inside=eval q{use strict; $undeclared=1;}; print ":",defined($inside),":",length($@)>0;
+      use strict; my $outer=eval q{$also_undeclared=1;}; print ":",defined($outer),":",length($@)>0;
+      no strict; my $name="dynamic"; eval q{use strict "refs"; 1;}; $$name=7; print ":",$dynamic,":",$@;
+    PERL
+
+    assert_equal '3:::1::1:7:', execute(source)
+  end
+
+  def test_begin_blocks_are_validated_before_execution
+    source = 'my $result=eval q{use strict; BEGIN {$bad=1} 1;}; '
+    source += 'print defined($result),":",length($@)>0,":",$main::bad;'
+
+    assert_equal ':1:', execute(source)
+    assert_raises(Peruby::CompileError) { execute('use strict; BEGIN {$bad=1}') }
+  end
+
+  def test_string_eval_can_return_a_closure_without_a_final_semicolon
+    source = 'my $f=eval q{my $x=2; sub {$x++}}; print ref($f),":",$f->(),":",$f->(),":",$@;'
+
+    assert_equal 'CODE:2:3:', execute(source)
+  end
+
   def test_block_eval_catches_runtime_errors
     stdout = StringIO.new
     runtime = Peruby::Runtime.new(stdout:)

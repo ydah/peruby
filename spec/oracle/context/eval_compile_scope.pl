@@ -1,0 +1,17 @@
+my $x = 1;
+eval q{BEGIN { $x = 2 } $x++;};
+print $x, q{:}, $@;
+my $inside = eval q{use strict; $undeclared = 1;};
+print q{:}, defined($inside), q{:}, length($@) > 0;
+use strict;
+my $outer = eval q{$also_undeclared = 1;};
+print q{:}, defined($outer), q{:}, length($@) > 0;
+no strict;
+my $name = q{dynamic};
+eval q{use strict q{refs}; 1;};
+$$name = 7;
+print q{:}, $dynamic, q{:}, $@, "\n";
+my $closure = eval q{my $value = 2; sub { $value++ }};
+my $first = $closure->();
+my $second = $closure->();
+print ref($closure), q{:}, $first, q{:}, $second, q{:}, $@, "\n";

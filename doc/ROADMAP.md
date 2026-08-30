@@ -12,7 +12,7 @@ L5 work is driven by measured CPAN failures:
   `Time::Local`, and `Try::Tiny` one suite at a time;
 - improve runtime line tracking and Perl's byte/UTF8 duality;
 - raise the official CPAN result from the current 0/123 files while keeping the
-  613-script oracle corpus at 100%.
+  615-script oracle corpus at 100%.
 
 XS, ithreads, taint mode, source filters, and regex code execution remain out
 of scope.

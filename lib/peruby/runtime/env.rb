@@ -47,6 +47,7 @@ module Peruby
     end
 
     def strict_refs? = @strict.include?('refs')
+    def strict_categories = @strict.dup
 
     def declare(sigil, name)
       invalidate

@@ -30,6 +30,26 @@ class EvaluatorTest < Minitest::Test # rubocop:disable Metrics/ClassLength
     assert_equal '10:1:0:4:2:8:1:1:2:3', execute(source)
   end
 
+  def test_range_context_and_classic_string_bitwise_semantics
+    source = <<~PERL
+      for (1..5) { print (($_ == 2 .. $_ == 4) ? 1 : 0); }
+      print ":",join(q{:},("a".."c")),":",unpack("H*","A"|" ");
+      my $x="1"; $x^="2"; print ":",unpack("H*",$x),":",unpack("H*",~"A");
+    PERL
+
+    assert_equal '01110:a:b:c:61:03:be', execute(source)
+  end
+
+  def test_arithmetic_runtime_edges_are_perl_errors
+    source = <<~PERL
+      eval { my $x=1/0; }; print length($@)>0;
+      eval { my $x=1%0; }; print ":",length($@)>0;
+      print ":<",("x" x -2),">";
+    PERL
+
+    assert_equal '1:1:<>', execute(source)
+  end
+
   def test_optional_block_semicolons_and_print_parenthesis_precedence
     assert_equal "if\nunless\n", execute('if(1){print "if\\n"} unless(0){print "unless\\n"}')
     assert_equal '1', execute('print (9 <=> 3), "ignored";')

@@ -55,7 +55,7 @@ module Peruby
     def interpolate(value, sigil, env)
       return Conv.to_str(value.get) if sigil == :scalar
 
-      value.cells.map { |cell| Conv.to_str(cell.get) }.join(Conv.to_str(env.fetch(:scalar, '"').get))
+      value.list.map { |cell| Conv.to_str(cell.get) }.join(Conv.to_str(env.fetch(:scalar, '"').get))
     end
 
     def interpolate_expressions(source, env)
@@ -171,7 +171,7 @@ module Peruby
     def dereferenced(value, marker)
       return value unless value.is_a?(Ref)
       return value.target.get if marker == '$' && value.target.is_a?(Scalar)
-      return value.target.cells if marker == '@' && value.target.is_a?(PerlArray)
+      return value.target.list if marker == '@' && value.target.is_a?(PerlArray)
 
       value
     end

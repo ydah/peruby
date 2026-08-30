@@ -62,6 +62,43 @@ module Peruby
       norm_int(to_num(value) + 1)
     end
 
+    # perlop: classic bitwise operators use byte strings only when both operands are strings.
+    def bitwise(operator, left, right)
+      unless left.is_a?(String) && right.is_a?(String)
+        return to_num(left).to_i.public_send(operator, to_num(right).to_i)
+      end
+
+      left_bytes = left.bytes
+      right_bytes = right.bytes
+      lengths = [left_bytes.length, right_bytes.length]
+      length = operator == :& ? lengths.min : lengths.max
+      Array.new(length) { |index| (left_bytes[index] || 0).public_send(operator, right_bytes[index] || 0) }.pack('C*')
+    end
+
+    def bit_not(value)
+      return ~to_num(value).to_i unless value.is_a?(String)
+
+      value.bytes.map { |byte| byte ^ 0xff }.pack('C*')
+    end
+
+    def divide(left, right)
+      divisor = to_num(right)
+      raise PerlError, 'Illegal division by zero' if divisor.zero?
+
+      to_num(left).fdiv(divisor)
+    end
+
+    def modulo(left, right)
+      divisor = to_num(right)
+      raise PerlError, 'Illegal modulus zero' if divisor.zero?
+
+      to_num(left) % divisor
+    end
+
+    def repeat(value, count)
+      to_str(value) * [to_num(count).to_i, 0].max
+    end
+
     def parse_num(value)
       match = NUM_RE.match(value)
       return 0 unless match

@@ -80,7 +80,7 @@ module Peruby
     private
 
     def implicit_block_semicolon?
-      @implicit_semicolon_enabled && current == '}' && @state.brackets.last&.kind == :block &&
+      @implicit_semicolon_enabled && current == '}' && %i[block anon_sub].include?(@state.brackets.last&.kind) &&
         @implicit_block_index != @index &&
         !%i[; {].include?(@last_token_type)
     end
@@ -109,7 +109,8 @@ module Peruby
     def eof
       if @state.brackets.empty?
         return nil unless @implicit_semicolon_enabled
-        return nil if @implicit_semicolon || @last_token_type.nil? || %i[; }].include?(@last_token_type)
+        return nil if @implicit_semicolon || @last_token_type.nil? || @last_token_type == :';'
+        return nil if @last_token_type == :'}' && @state.expect != :operator
 
         @implicit_semicolon = true
         return Token.new(:';', ';', @file, @line, @column)

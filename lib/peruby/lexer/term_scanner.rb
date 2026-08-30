@@ -40,6 +40,7 @@ module Peruby
       end
 
       def finish_variable(sigil, start, name)
+        @after_arrow = false
         @state.term!
         type = variable_type(sigil, @source[start...@index])
         type = :FILEHANDLE if @indirect_print && term_starts?(remaining.lstrip[0])
@@ -194,10 +195,11 @@ module Peruby
 
           return :FUNC
         end
+        return :PACKAGE_NAME if remaining.lstrip.start_with?('->')
         return :FILEHANDLE if @indirect_print && word.match?(/\A[A-Z][A-Z0-9_]*\z/)
         return :STRING if remaining.lstrip.start_with?('=>')
         return :FUNC if word.include?('::') && remaining.lstrip.start_with?('(')
-        return :PACKAGE_NAME if word.include?('::') || remaining.lstrip.start_with?('->')
+        return :PACKAGE_NAME if word.include?('::')
         return :FUNC if remaining.lstrip.start_with?('(')
 
         :BAREWORD

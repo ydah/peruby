@@ -26,7 +26,7 @@ module Peruby
       def bracket_kind(character)
         return anonymous_sub_block if @sub_name_pending && character == '{'
 
-        return arrow_bracket(character) if @after_arrow && '[{'.include?(character)
+        return arrow_bracket(character) if @after_arrow
 
         return [@state.expect == :operator ? :subscript : :anon_array, :'['] if character == '['
 
@@ -45,12 +45,15 @@ module Peruby
 
       def anonymous_sub_block
         @sub_name_pending = false
-        %i[block {]
+        %i[anon_sub {]
       end
 
       def arrow_bracket(character)
         @after_arrow = false
-        character == '[' ? [:subscript, :'['] : %i[subscript SUBSCRIPT_LBRACE]
+        return [:subscript, :'['] if character == '['
+        return %i[subscript SUBSCRIPT_LBRACE] if character == '{'
+
+        [:paren, :'(']
       end
 
       def close_bracket(character)

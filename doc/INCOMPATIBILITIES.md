@@ -1,6 +1,6 @@
 # Known incompatibilities
 
-This list reflects measurements made on 2026-08-30. See [COMPAT.md](COMPAT.md)
+This list reflects measurements made on 2026-08-31. See [COMPAT.md](COMPAT.md)
 for the reproducible reports.
 
 | Area | Current behavior | Workaround or status |
@@ -23,8 +23,9 @@ for the reproducible reports.
 | `dump`, `study`, `reset` | Not implemented | Remove obsolete calls |
 | `%SIG` | Uses Ruby `Signal.trap`; signals unavailable on the host remain unsupported | Restrict handlers to portable signal names |
 | Runtime error locations | Perl-shaped `at FILE line N.` output is emitted, but runtime line tracking currently reports line 1 | Use stack-free messages only for compatibility checks |
+| `BEGIN` and newly declared lexicals | A `BEGIN` block cannot share a lexical declared earlier in the same source unit; package variables work | Store compile-time state in a package variable |
 | CPAN ecosystem | The five P14-03 upstream suites currently pass 0/123 files | L5 work; core-module substitutes remain available |
 
-All 613 scripts in the current oracle corpus match Perl. The remaining rows are
+All 615 scripts in the current oracle corpus match Perl. The remaining rows are
 outside that measured corpus or are architectural differences that cannot be
 removed by output-level compatibility tests.

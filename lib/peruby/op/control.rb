@@ -234,13 +234,15 @@ module Peruby
 
       def run(env, context)
         env.fetch(:scalar, '@').set('')
-        operation = if @string
-                      source = Conv.to_str(@body.run(env, :scalar))
-                      Compiler.new.compile(Parser.parse(source, file: @file, package: env.package))
-                    else
-                      @body
-                    end
-        result = operation.run_subroutine(env, context)
+        result = if @string
+                   env.with_scope do
+                     source = Conv.to_str(@body.run(env, :scalar))
+                     operation = CompileUnit.new(runtime: env.runtime, file: @file).compile(source, env:)
+                     operation.run_subroutine(env, context)
+                   end
+                 else
+                   @body.run_subroutine(env, context)
+                 end
         env.fetch(:scalar, '@').set('')
         result
       rescue Error => e

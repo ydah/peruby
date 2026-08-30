@@ -9,18 +9,20 @@ module Peruby
 
     SPECIAL = %w[_ a b ARGV ENV INC SIG].freeze
 
-    def self.validate(node, runtime: nil)
-      new(runtime).validate(node)
+    def self.validate(node, runtime: nil, strict: Set.new, warnings: Set.new)
+      new(runtime, strict, warnings).validate(node)
     end
 
-    def initialize(runtime = nil)
+    def initialize(runtime = nil, strict = Set.new, warnings = Set.new)
       @runtime = runtime
+      @strict = strict
+      @warnings = warnings
       @package_uses = Hash.new { |uses, key| uses[key] = [] }
       @loop_labels = []
     end
 
     def validate(node)
-      visit(node, State.new(Set.new, Set.new, {}))
+      visit(node, State.new(@strict.dup, @warnings.dup, {}))
       warn_once
       node
     end
@@ -84,7 +86,7 @@ module Peruby
       declaration = state.declared[[node.sigil, node.name]]
       record_package_use(node, state) if declaration == :package || (declaration.nil? && package_variable?(node))
       return unless state.strict.include?('vars')
-      return if node.name.include?('::') || SPECIAL.include?(node.name)
+      return if node.name.include?('::') || SPECIAL.include?(node.name) || special_variable?(node)
       return if declaration
 
       error(node, "Global symbol \"#{sigil(node.sigil)}#{node.name}\" requires explicit package name")
@@ -206,8 +208,10 @@ module Peruby
     end
 
     def package_variable?(node)
-      !SPECIAL.include?(node.name) && !node.name.match?(/\A(?:\d+|[&`'+])\z/)
+      !SPECIAL.include?(node.name) && !special_variable?(node)
     end
+
+    def special_variable?(node) = node.name.match?(/\A(?:\d+|\W|\^.)\z/)
 
     def record_package_use(node, state)
       @package_uses[[node.sigil, node.name]] << [node, state.warnings.include?('once')]
