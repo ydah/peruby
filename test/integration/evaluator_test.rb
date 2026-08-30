@@ -124,6 +124,18 @@ class EvaluatorTest < Minitest::Test
     assert_empty stderr.string
   end
 
+  def test_subroutine_prototypes_validate_arity
+    assert_equal '3', execute('sub add($$) { return $_[0]+$_[1]; } print add(1,2);')
+    assert_raises(Peruby::PerlError) { execute('sub add($$) { 1; } add(1);') }
+    assert_raises(Peruby::PerlError) { execute('sub none() { 1; } none(1);') }
+    assert_equal '112', execute('sub optional($;$) { print @_; } optional(1); optional(1,2);')
+    assert_equal '03', execute('sub all(@) { print scalar(@_); } all(); all(1,2,3);')
+    assert_equal 'ARRAYHASH', execute('sub refs(\@\%) { print ref($_[0]),ref($_[1]); } my @a; my %h; refs(@a,%h);')
+    assert_equal '3', execute('sub scalar_arg($) { print $_[0]; } my @a=(1,2,3); scalar_arg(@a);')
+    assert_equal 'ok', execute('my $f=sub () { print "ok"; }; $f->();')
+    assert_equal 'ok:2', execute('sub apply(&@) { $_[0]->(); print ":",scalar(@_)-1; } apply { print "ok"; } (1,2);')
+  end
+
   def test_interpolation_and_heredoc
     source = "my $x = 2; print \"value=$x\\n\"; print <<EOT;\nheredoc=$x\nEOT\n"
 

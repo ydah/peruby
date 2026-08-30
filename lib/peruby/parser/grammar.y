@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class Peruby::Parser::Grammar
-  token NUMBER VERSION STRING ISTRING HEREDOC MATCH QR SUBST TRANS BAREWORD PACKAGE_NAME FUNC LISTOP NAMED_UNARY
+  token NUMBER VERSION STRING ISTRING HEREDOC MATCH QR SUBST TRANS BAREWORD PACKAGE_NAME FUNC LISTOP NAMED_UNARY PROTOTYPE
         SCALAR_VAR ARRAY_VAR HASH_VAR CODE_VAR GLOB_VAR SPECIAL_VAR ARRAY_LAST
         SCALAR_DEREF ARRAY_DEREF HASH_DEREF CODE_DEREF
         SCALAR_DEREF_OPEN ARRAY_DEREF_OPEN HASH_DEREF_OPEN CODE_DEREF_OPEN
@@ -77,7 +77,10 @@ class Peruby::Parser::Grammar
       | PRINT filehandle_opt expr_opt ';' { result = node(:Print, val[1], val[2], token: val[0]) }
       | PRINTF filehandle_opt expr_opt ';' { result = node(:Printf, val[1], val[2], token: val[0]) }
       | SAY filehandle_opt expr_opt ';' { result = node(:Say, val[1], val[2], token: val[0]) }
-      | SUB SUB_NAME block { result = node(:SubDef, qualify(val[1].value), val[2], token: val[0]) }
+      | SUB SUB_NAME prototype_opt block {
+          @known_subs[val[1].value] = val[2]&.start_with?('&') ? :listop : val[2]
+          result = node(:SubDef, qualify(val[1].value), val[2], val[3], token: val[0])
+        }
       | FOR MY SCALAR_VAR '(' expr ')' block { result = node(:ForEach, variable(:scalar, val[2]), val[4], val[6], token: val[0]) }
       | FOREACH MY SCALAR_VAR '(' expr ')' block { result = node(:ForEach, variable(:scalar, val[2]), val[4], val[6], token: val[0]) }
       | MY '(' expr ')' initializer_opt ';' { result = node(:My, ensure_list(val[2]), val[4], token: val[0]) }
@@ -213,7 +216,7 @@ class Peruby::Parser::Grammar
       | HASHREF_LBRACE expr_opt RBRACE { result = node(:HashLiteral, list_items(val[1]), token: val[0]) }
       | FUNC '(' expr_opt ')' { result = node(:Call, val[0].value, list_items(val[2]), token: val[0]) }
       | FUNC { result = node(:Call, qualify(val[0].value), [], token: val[0]) }
-      | SUB block { result = node(:AnonSub, val[1], token: val[0]) }
+      | SUB prototype_opt block { result = node(:AnonSub, val[1], val[2], token: val[0]) }
       | LISTOP '(' MY SCALAR_VAR ',' expr ')' {
           declaration = node(:My, variable(:scalar, val[3]), nil, token: val[2])
           result = node(:Call, val[0].value, [declaration, *list_items(val[5])], token: val[0])
@@ -221,6 +224,10 @@ class Peruby::Parser::Grammar
       | FUNC '(' MY SCALAR_VAR ',' expr ')' {
           declaration = node(:My, variable(:scalar, val[3]), nil, token: val[2])
           result = node(:Call, val[0].value, [declaration, *list_items(val[5])], token: val[0])
+        }
+      | LISTOP block unary {
+          block = node(:AnonSub, nil, val[1], token: val[0])
+          result = node(:Call, qualify(val[0].value), [block, val[2]], token: val[0])
         }
       | SORT unary { result = node(:Call, 'sort', [val[1]], token: val[0]) }
       | MAP block unary { result = node(:Map, val[1], val[2], false, token: val[0]) }
@@ -246,6 +253,10 @@ class Peruby::Parser::Grammar
     package_name
       : BAREWORD { result = val[0].value }
       | PACKAGE_NAME { result = val[0].value }
+
+    prototype_opt
+      : /* empty */ { result = nil }
+      | PROTOTYPE { result = val[0].value }
 
     use_args
       : /* empty */ { result = [] }

@@ -84,11 +84,30 @@ module Peruby
         return scan_quote_operator(word) if quote_operator?(word)
 
         advance(word)
-        type = @sub_name_pending ? :SUB_NAME : word_type(word)
+        sub_name = @sub_name_pending
+        type = sub_name ? :SUB_NAME : word_type(word)
         @sub_name_pending = false
+        @prototype_pending = sub_name && remaining.lstrip.start_with?('(')
         @after_arrow = false
         transition_word(type)
         [type, word]
+      end
+
+      def scan_prototype
+        anonymous = @sub_name_pending && current == '('
+        return unless @prototype_pending || anonymous
+
+        prototype = remaining.match(/\A\(([^)]*)\)/)
+        raise CompileError, location_message('Malformed prototype') unless prototype
+
+        value = prototype[1].gsub(/\s+/, '')
+        raise CompileError, location_message('Illegal character in prototype') unless value.match?(/\A[$@%&*+_;\\]*\z/)
+
+        advance(prototype[0])
+        @prototype_pending = false
+        @sub_name_pending = false if anonymous
+        @state.block!
+        [:PROTOTYPE, value]
       end
 
       def word_type(word)
@@ -97,6 +116,7 @@ module Peruby
 
         keyword = Keywords.type(word, @state.expect)
         return keyword if keyword
+        return :BAREWORD if @after_arrow
 
         if @known_subs.key?(word)
           return :LISTOP if @known_subs[word] == :listop && !remaining.lstrip.start_with?('(')

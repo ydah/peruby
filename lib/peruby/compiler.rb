@@ -90,8 +90,8 @@ module Peruby
     def compile_print(node) = Op::Print.new(node.handle, node.arguments && compile(node.arguments))
     def compile_printf(node) = Op::Printf.new(node.handle, node.arguments && compile(node.arguments))
     def compile_say(node) = Op::Say.new(node.handle, node.arguments && compile(node.arguments))
-    def compile_sub_def(node) = Op::SubDef.new(node.name, compile_sub_body(node.body))
-    def compile_anon_sub(node) = Op::AnonSub.new(compile_sub_body(node.body))
+    def compile_sub_def(node) = Op::SubDef.new(node.name, node.prototype, compile_sub_body(node.body))
+    def compile_anon_sub(node) = Op::AnonSub.new(node.prototype, compile_sub_body(node.body))
 
     def compile_sub_body(block)
       Op::Sequence.new(block.statements.map { |statement| compile(statement) })

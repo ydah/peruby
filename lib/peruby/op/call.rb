@@ -4,8 +4,9 @@ module Peruby
   module Op
     # Runtime subroutine definition.
     class SubDef < Base
-      def initialize(name, body)
+      def initialize(name, prototype, body)
         @name = name
+        @prototype = prototype
         @body = body
       end
 
@@ -23,7 +24,7 @@ module Peruby
       def install(env, body)
         package = @name.include?('::') ? @name.rpartition('::').first : env.package
         env.runtime.warning('redefine', "Subroutine #{@name} redefined") if env.runtime.stash.fetch(@name)&.code
-        code = Code.new(@name, body, env.capture, package)
+        code = Code.new(@name, body, env.capture, package, @prototype)
         env.runtime.stash.glob(@name).code = code
         env.runtime.stash.touch
         code
@@ -39,14 +40,15 @@ module Peruby
 
       def run(env, _context)
         package = @name.include?('::') ? @name.rpartition('::').first : env.package
-        env.runtime.stash.glob(@name).code = Code.new(@name, @value, env.capture, package)
+        env.runtime.stash.glob(@name).code = Code.new(@name, @value, env.capture, package, '')
         env.runtime.stash.touch
       end
     end
 
     # Anonymous closure creation.
     class AnonSub < Base
-      def initialize(body)
+      def initialize(prototype, body)
+        @prototype = prototype
         @body = body
       end
 
@@ -62,7 +64,7 @@ module Peruby
       private
 
       def reference(env, context, body)
-        code = Code.new(nil, body, env.capture, env.package)
+        code = Code.new(nil, body, env.capture, env.package, @prototype)
         value = Ref.new(code)
         context == :list ? [Scalar.new(value)] : value
       end
@@ -76,12 +78,16 @@ module Peruby
       end
 
       def run(env, context)
-        env.runtime.call(resolve(env), @arguments.argument_cells(env), context)
+        code = resolve(env)
+        env.runtime.call(code, @arguments.argument_cells(env, code.prototype), context)
       end
 
       def to_callable
         arguments = @arguments.argument_callable
-        ->(env, context) { env.runtime.call(resolve(env), arguments.call(env), context) }
+        lambda do |env, context|
+          code = resolve(env)
+          env.runtime.call(code, arguments.call(env, code.prototype), context)
+        end
       end
 
       private

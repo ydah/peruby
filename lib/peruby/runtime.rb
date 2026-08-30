@@ -71,6 +71,7 @@ module Peruby
     end
 
     def call(code, arguments, context)
+      validate_prototype(code, arguments.length)
       loop do
         env = code.environment.fork(want: context, package: code.package, state_owner: code)
         env.bind(:array, '_', PerlArray.new(arguments))
@@ -81,6 +82,22 @@ module Peruby
         end
         return context == :list ? Array(result).map(&:copy) : result
       end
+    end
+
+    def validate_prototype(code, count)
+      prototype = code.prototype
+      return if prototype.nil?
+
+      required, _, optional = prototype.partition(';')
+      minimum = prototype_arity(required.delete_suffix('@').delete_suffix('%'))
+      maximum = required.match?(/[@%]\z/) ? nil : minimum + prototype_arity(optional)
+      return if count >= minimum && (maximum.nil? || count <= maximum)
+
+      raise PerlError, "Wrong number of arguments for #{code.name || 'anonymous subroutine'}"
+    end
+
+    def prototype_arity(prototype)
+      prototype.scan(/\\?[$@%&*+_]/).length
     end
 
     def with_warning_scope

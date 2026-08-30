@@ -41,6 +41,7 @@ module Peruby
       def run(env, context) = @expression.run(env, context)
       def lvalue(env, context) = @expression.lvalue(env, context)
       def argument_cells(env) = @expression.argument_cells(env)
+      def aggregate(env, kind) = @expression.aggregate(env, kind)
 
       def references(env, context)
         values = @expression.argument_cells(env).map { |cell| Scalar.new(Ref.new(cell)) }

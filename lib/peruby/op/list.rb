@@ -16,18 +16,42 @@ module Peruby
         @items.last.run(env, context)
       end
 
-      def argument_cells(env)
+      def argument_cells(env, prototype = nil)
+        return prototype_cells(env, prototype) unless prototype.nil?
         return @items.first.argument_cells(env) if @items.length == 1
 
         @items.flat_map { |item| item.argument_cells(env) }
       end
 
       def argument_callable
-        operations = @items.map(&:to_callable)
-        return ->(_env) { [] } if operations.empty?
-        return ->(env) { operations.first.call(env, :list) } if operations.length == 1
+        ->(env, prototype = nil) { argument_cells(env, prototype) }
+      end
 
-        ->(env) { operations.flat_map { |operation| operation.call(env, :list) } }
+      private
+
+      def prototype_cells(env, prototype)
+        specs = prototype.delete(';').scan(/\\?[$@%&*+_]/)
+        cells = []
+        @items.each_with_index do |item, index|
+          spec = specs[index]
+          if %w[@ %].include?(spec)
+            cells.concat(@items[index..].flat_map { |rest| rest.argument_cells(env) })
+            break
+          end
+
+          cells << prototype_cell(env, item, spec)
+        end
+        cells
+      end
+
+      def prototype_cell(env, item, spec)
+        return Scalar.new(Ref.new(item.aggregate(env, spec == '\\@' ? :array : :hash))) if %w[\@ \%].include?(spec)
+        return item.argument_cells(env).first if %w[& *].include?(spec)
+
+        cell = item.lvalue(env, :scalar)
+        cell.is_a?(Scalar) ? cell : Scalar.new(item.run(env, :scalar))
+      rescue PerlError
+        Scalar.new(item.run(env, :scalar))
       end
     end
 

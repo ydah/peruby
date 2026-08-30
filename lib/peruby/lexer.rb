@@ -84,8 +84,8 @@ module Peruby
     end
 
     def scanners
-      %i[scan_end_marker scan_heredoc scan_readline scan_quote scan_number scan_variable scan_filetest scan_operator
-         scan_word scan_bracket]
+      %i[scan_end_marker scan_prototype scan_heredoc scan_readline scan_quote scan_number scan_variable scan_filetest
+         scan_operator scan_word scan_bracket]
     end
 
     def eof

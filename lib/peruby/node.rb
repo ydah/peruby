@@ -41,8 +41,8 @@ module Peruby
     define :My, :variable, :initializer
     define :State, :variable, :initializer
     define :Return, :expression
-    define :SubDef, :name, :body
-    define :AnonSub, :body
+    define :SubDef, :name, :prototype, :body
+    define :AnonSub, :prototype, :body
     define :ForEach, :variable, :list, :body
     define :Print, :handle, :arguments
     define :Call, :name, :arguments
