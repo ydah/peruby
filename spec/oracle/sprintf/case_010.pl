@@ -1,1 +1,1 @@
-printf "%04d\n", 10;
+printf "%i\n", 0;

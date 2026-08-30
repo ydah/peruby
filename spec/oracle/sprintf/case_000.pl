@@ -1,1 +1,1 @@
-printf "%04d\n", 0;
+printf "%d\n", -255;

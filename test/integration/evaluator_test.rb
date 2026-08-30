@@ -154,6 +154,9 @@ class EvaluatorTest < Minitest::Test
     source = "my $x = 2; print \"value=$x\\n\"; print <<EOT;\nheredoc=$x\nEOT\n"
 
     assert_equal "value=2\nheredoc=2\n", execute(source)
+
+    source = "my %h=(a=>[1,2]); my @a=(3,4); print <<EOT;\n$h{a}[1]:@{[ map { $_*2 } @a ]}\nEOT\n"
+    assert_equal "2:6 8\n", execute(source)
   end
 
   def test_recursive_interpolation_forms

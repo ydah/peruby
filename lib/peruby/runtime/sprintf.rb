@@ -3,10 +3,11 @@
 module Peruby
   # Perl-compatible formatting facade with version-vector support.
   module Sprintf
-    CONVERSION = /%(?:(\d+)\$)?([-+ 0#]*)(\*|\d+)?(?:\.(\*|\d+))?([sdioxXbBeEfgGc%vn])/
+    CONVERSION = /%(?:(\d+)\$)?([-+ 0#]*)(\*|\d+)?(?:\.(\*|\d+))?(v[diuoxXbB]?|[sdiuoxXbBeEfgGc%n])/
 
     module_function
 
+    # rubocop:disable-next Metrics/AbcSize
     def format(template, values)
       index = 0
       template.gsub(CONVERSION) do |directive|
@@ -27,12 +28,12 @@ module Peruby
         position = match[1] ? match[1].to_i - 1 : index
         index += 1 unless match[1]
         value = values.fetch(position, nil)
-        conversion == 'v' ? version(value) : ruby_format(resolved, value)
+        conversion.start_with?('v') ? version(value, conversion[1] || 'd') : ruby_format(resolved, value)
       end
     end
 
-    def version(value)
-      Conv.to_str(value).codepoints.join('.')
+    def version(value, conversion)
+      Conv.to_str(value).codepoints.map { |point| Kernel.format("%#{conversion}", point) }.join('.')
     end
 
     def ruby_format(directive, value)
@@ -42,7 +43,8 @@ module Peruby
                 elsif conversion.match?(/[eEfgG]/)
                   Conv.to_num(value).to_f
                 else
-                  Conv.to_num(value).to_i
+                  integer = Conv.to_num(value).to_i
+                  conversion.match?(/[uoxXbB]/) ? integer & ((1 << 64) - 1) : integer
                 end
       Kernel.format(directive.sub(/%\d+\$/, '%'), coerced)
     rescue ArgumentError, TypeError

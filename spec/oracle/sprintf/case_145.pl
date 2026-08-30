@@ -1,0 +1,1 @@
+printf "%vb\n", "AB";

@@ -1,1 +1,1 @@
-printf "%04d\n", 47;
+printf "%X\n", 4096;
