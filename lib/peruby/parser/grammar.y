@@ -79,6 +79,7 @@ class Peruby::Parser::Grammar
       | package_block_start stmtseq RBRACE {
           @package = val[0][1]
           body = node(:Block, val[1], token: val[0][0])
+          @unit&.leave_compile_scope
           result = node(:PackageBlock, val[0][2], body, token: val[0][0])
         }
       | USE package_name use_args ';' {
@@ -160,11 +161,9 @@ class Peruby::Parser::Grammar
       | UNTIL '(' expr ')' block continue_opt { result = node(:While, val[2], val[4], true, val[5], nil, token: val[0]) }
 
     for_statement
-      : FOR MY SCALAR_VAR '(' expr ')' block continue_opt {
-          result = node(:ForEach, variable(:scalar, val[2]), val[4], val[6], val[7], nil, true, token: val[0])
-        }
-      | FOREACH MY SCALAR_VAR '(' expr ')' block continue_opt {
-          result = node(:ForEach, variable(:scalar, val[2]), val[4], val[6], val[7], nil, true, token: val[0])
+      : for_my_start block continue_opt {
+          result = node(:ForEach, val[0][1], val[0][2], val[1], val[2], nil, true, token: val[0][0])
+          @unit&.leave_compile_scope
         }
       | FOR SCALAR_VAR '(' expr ')' block continue_opt {
           result = node(:ForEach, variable(:scalar, val[1]), val[3], val[5], val[6], nil, false, token: val[0])
@@ -181,13 +180,31 @@ class Peruby::Parser::Grammar
                         token: val[0])
         }
       | FOR '(' for_initializer ';' expr_opt ';' expr_opt ')' block continue_opt {
-          result = node(:CFor, val[2], val[4], val[6], val[8], val[9], nil, token: val[0])
+          result = node(:CFor, val[2][0], val[4], val[6], val[8], val[9], nil, token: val[0])
+          @unit&.leave_compile_scope if val[2][1]
+        }
+
+    for_my_start
+      : FOR MY SCALAR_VAR '(' expr ')' {
+          variable = variable(:scalar, val[2])
+          @unit&.enter_compile_scope
+          @unit&.predeclare_variable(variable)
+          result = [val[0], variable, val[4]]
+        }
+      | FOREACH MY SCALAR_VAR '(' expr ')' {
+          variable = variable(:scalar, val[2])
+          @unit&.enter_compile_scope
+          @unit&.predeclare_variable(variable)
+          result = [val[0], variable, val[4]]
         }
 
     for_initializer
-      : /* empty */ { result = nil }
-      | expr
-      | MY variable initializer_opt { result = node(:My, val[1], val[2], token: val[0]) }
+      : /* empty */ { result = [nil, false] }
+      | expr { result = [val[0], false] }
+      | MY variable initializer_opt {
+          @unit&.enter_compile_scope
+          result = [node(:My, val[1], val[2], token: val[0]), true]
+        }
 
     continue_opt
       : /* empty */ { result = nil }
@@ -203,23 +220,30 @@ class Peruby::Parser::Grammar
       | BAREWORD { result = val[0].value }
 
     block_start
-      : LBRACE { result = [val[0], @package] }
+      : LBRACE { @unit&.enter_compile_scope; result = [val[0], @package] }
 
     package_block_start
-      : PACKAGE package_name LBRACE { result = [val[2], @package, val[1]]; @package = val[1] }
+      : PACKAGE package_name LBRACE {
+          @unit&.enter_compile_scope
+          result = [val[2], @package, val[1]]
+          @package = val[1]
+        }
 
     block
       : block_start stmtseq RBRACE {
           @package = val[0][1]
           result = node(:Block, val[1], token: val[0][0])
+          @unit&.leave_compile_scope
         }
       | block_start stmtseq expr RBRACE {
           @package = val[0][1]
           result = node(:Block, val[1] << val[2], token: val[0][0])
+          @unit&.leave_compile_scope
         }
       | block_start stmtseq RETURN expr RBRACE {
           @package = val[0][1]
           result = node(:Block, val[1] << node(:Return, val[3], token: val[2]), token: val[0][0])
+          @unit&.leave_compile_scope
         }
 
     expr_opt
@@ -480,7 +504,9 @@ def node(name, *values, token:)
   if name == :Call && values[0] == 'bless' && values[1].one?
     values[1] << Node::Literal.new(@package, token&.file, token&.line)
   end
-  Node.const_get(name).new(*values, token&.file, token&.line)
+  result = Node.const_get(name).new(*values, token&.file, token&.line)
+  @unit&.predeclare(result) if name == :My
+  result
 end
 
 def register_mro(module_name, imports)

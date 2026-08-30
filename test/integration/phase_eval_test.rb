@@ -23,6 +23,49 @@ class PhaseEvalIntegrationTest < Minitest::Test
     assert_equal 'BCIRE2E1', stdout.string
   end
 
+  def test_phases_share_lexicals_declared_before_them
+    stdout = StringIO.new
+    runtime = Peruby::Runtime.new(stdout:)
+    source = <<~PERL
+      my $root;
+      BEGIN { $root = 2 }
+      my ($left, @right);
+      BEGIN { $left = 5; push @right, 6 }
+      my ($overwrite, @values) = (7, 8);
+      BEGIN { $overwrite = 9; push @values, 10 }
+      my ($hash_head, %values_by_name) = (11, a, 12);
+      BEGIN { $hash_head = 13; $values_by_name{b} = 14 }
+      sub value { my $call; BEGIN { $call = 3 } defined($call) ? $call : "u" }
+      CHECK { $root++ }
+      INIT { $root++ }
+      END { print $root }
+      print $root, ":", value(), ":", value(), ":", $left, ":", scalar(@right), ":", $right[0],
+            ":", $overwrite, ":", scalar(@values), ":", $values[0], ":";
+      print $hash_head, ":", scalar(keys %values_by_name), ":", $values_by_name{a},
+            ":", defined($values_by_name{b}) ? $values_by_name{b} : "u", ":";
+    PERL
+
+    Peruby::CompileUnit.new(runtime:).run(source)
+    runtime.shutdown
+
+    assert_equal '4:3:u:5:1:6:7:1:8:11:1:12:u:4', stdout.string
+  end
+
+  def test_loop_lexicals_are_visible_inside_phases_without_leaking_after_the_loop
+    source = <<~PERL
+      for (my $i; 0;) { BEGIN { $i = 2 } }
+      BEGIN { print defined($i) ? $i : "u" }
+      for my $j (1) { BEGIN { $j = 3 } CHECK { print $j } END { print $j } }
+    PERL
+
+    stdout = StringIO.new
+    runtime = Peruby::Runtime.new(stdout:)
+    Peruby::CompileUnit.new(runtime:).run(source)
+    runtime.shutdown
+
+    assert_equal 'u33', stdout.string
+  end
+
   def test_phases_keep_their_compile_time_package
     stdout = StringIO.new
     runtime = Peruby::Runtime.new(stdout:)

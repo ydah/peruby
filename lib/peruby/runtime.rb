@@ -303,14 +303,14 @@ module Peruby
       end
     end
 
-    def register_phase(kind, operation)
-      @phases[kind] << operation
+    def register_phase(kind, operation, env: self.env)
+      @phases[kind] << [operation, env]
     end
 
     def run_phase(kind, reverse: false)
       operations = @phases.delete(kind) || []
       operations.reverse! if reverse
-      operations.each { |operation| operation.run(env, :void) }
+      operations.each { |operation, phase_env| operation.run(phase_env, :void) }
     end
 
     def destroy(reference)

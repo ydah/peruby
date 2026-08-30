@@ -275,15 +275,16 @@ module Peruby
 
     # Lexical variable declaration.
     class Declare < Base
-      def initialize(sigil, name, initializer)
+      def initialize(sigil, name, initializer, predeclared = nil)
         @sigil = sigil
         @name = name
         @initializer = initializer
+        @predeclared = predeclared
       end
 
       def run(env, context)
         values = @initializer&.run(env, @sigil == :scalar ? :scalar : :list)
-        target = env.declare(@sigil, @name)
+        target = declaration_target(env)
         assign(target, values) if @initializer
         return Array(target.respond_to?(:cells) ? target.cells : target) if context == :list
 
@@ -299,7 +300,7 @@ module Peruby
                    else
                      initializer&.call(env, @sigil == :scalar ? :scalar : :list)
                    end
-          target = env.declare(@sigil, @name)
+          target = declaration_target(env)
           assign(target, values) if initializer
           next Array(target.respond_to?(:cells) ? target.cells : target) if context == :list
 
@@ -313,10 +314,17 @@ module Peruby
 
       private
 
+      def declaration_target(env)
+        return env.declare(@sigil, @name) unless @predeclared
+
+        env.bind(@sigil, @name, @predeclared).tap { @predeclared = nil }
+      end
+
       def assign(target, values)
         return target.set(values) if target.is_a?(Scalar)
-        return target.cells.concat(values.map(&:copy)) if target.is_a?(PerlArray)
+        return target.cells.replace(values.map(&:copy)) if target.is_a?(PerlArray)
 
+        target.cells.clear
         values.each_slice(2) { |key, value| target.slot(Conv.to_str(key&.get)).set(value&.get) }
       end
 
@@ -371,9 +379,10 @@ module Peruby
 
     # Destructuring lexical declaration.
     class DeclareList < Base
-      def initialize(variables, initializer)
+      def initialize(variables, initializer, predeclared = nil)
         @variables = variables
         @initializer = initializer
+        @predeclared = predeclared
       end
 
       # rubocop:disable-next Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
@@ -382,16 +391,19 @@ module Peruby
                                                @initializer.respond_to?(:first_cell)
 
         values = @initializer&.run(env, :list) || []
-        targets = @variables.map { |sigil, name| env.declare(sigil, name) }
+        targets = declaration_targets(env)
+        return context == :list ? targets : 0 unless @initializer
+
         index = 0
         targets.each do |target|
           if target.is_a?(Scalar)
             target.set(values[index]&.get)
             index += 1
           elsif target.is_a?(PerlArray)
-            target.cells.concat(values.drop(index).map(&:copy))
+            target.cells.replace(values.drop(index).map(&:copy))
             index = values.length
           else
+            target.cells.clear
             values.drop(index).each_slice(2) do |key, value|
               target.slot(Conv.to_str(key&.get)).set(value&.get)
             end
@@ -416,25 +428,27 @@ module Peruby
 
       def scalar_declaration_callable
         source = @initializer.first_cell_callable
-        sigil, name = @variables.first
         lambda do |env, context|
-          target = env.declare(sigil, name)
+          target = declaration_targets(env).first
           target.set(source.call(env)&.value)
           context == :list ? [target] : 1
         end
       end
 
       def declare_values(env, context, values)
-        targets = @variables.map { |sigil, name| env.declare(sigil, name) }
+        targets = declaration_targets(env)
+        return context == :list ? targets : 0 unless @initializer
+
         index = 0
         targets.each do |target|
           if target.is_a?(Scalar)
             target.set(values[index]&.value)
             index += 1
           elsif target.is_a?(PerlArray)
-            target.cells.concat(values.drop(index).map(&:copy))
+            target.cells.replace(values.drop(index).map(&:copy))
             index = values.length
           else
+            target.cells.clear
             values.drop(index).each_slice(2) { |key, value| target.slot(Conv.to_str(key&.value)).set(value&.value) }
             index = values.length
           end
@@ -444,9 +458,17 @@ module Peruby
 
       def declare_scalar(env, context)
         source = @initializer.first_cell(env)
-        target = env.declare(*@variables.first)
+        target = declaration_targets(env).first
         target.set(source&.get)
         context == :list ? [target] : 1
+      end
+
+      def declaration_targets(env)
+        return @variables.map { |sigil, name| env.declare(sigil, name) } unless @predeclared
+
+        targets = @variables.zip(@predeclared).map { |(sigil, name), value| env.bind(sigil, name, value) }
+        @predeclared = nil
+        targets
       end
     end
 

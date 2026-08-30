@@ -16,6 +16,10 @@ require_relative 'op/builtin'
 module Peruby
   # Converts immutable syntax nodes into executable operation trees.
   class Compiler
+    def initialize(predeclared: nil)
+      @predeclared = predeclared
+    end
+
     def compile(node)
       name = node.class.name.split('::').last.gsub(/([A-Z]+)([A-Z][a-z])/, '\\1_\\2')
                  .gsub(/([a-z\d])([A-Z])/, '\\1_\\2').downcase
@@ -99,12 +103,13 @@ module Peruby
 
     def compile_my(node)
       initializer = node.initializer && compile(node.initializer)
+      values = @predeclared&.[](node)
       if node.variable.is_a?(Node::Variable)
-        return Op::Declare.new(node.variable.sigil, node.variable.name, initializer)
+        return Op::Declare.new(node.variable.sigil, node.variable.name, initializer, values&.first)
       end
 
       variables = node.variable.items.map { |item| [item.sigil, item.name] }
-      Op::DeclareList.new(variables, initializer)
+      Op::DeclareList.new(variables, initializer, values)
     end
 
     def compile_state(node)
