@@ -7,13 +7,17 @@ require_relative 'runtime/code'
 module Peruby
   # Process-wide interpreter state.
   class Runtime
-    attr_reader :stash, :stdout, :stderr, :match_state
+    attr_reader :stash, :stdout, :stderr, :match_state, :mro
 
-    def initialize(stdout: $stdout, stderr: $stderr)
+    def initialize(stdout: $stdout, stderr: $stderr, refcount: false)
       @stash = Stash.new
       @stdout = stdout
       @stderr = stderr
       @match_state = MatchState.new
+      @mro = MRO.new(@stash)
+      @refcount = refcount
+      @objects = {}.compare_by_identity
+      @destroyed = {}.compare_by_identity
       @stash.glob('"').scalar.set(' ')
       @stash.glob(',').scalar.set(nil)
       @stash.glob('\\').scalar.set(nil)
@@ -39,10 +43,37 @@ module Peruby
     end
 
     def call(code, arguments, context)
-      env = code.environment.fork(want: context)
-      env.bind(:array, '_', PerlArray.new(arguments))
-      result = catch(:peruby_return) { code.body.run(env, context) }
-      context == :list ? Array(result).map(&:copy) : result
+      loop do
+        env = code.environment.fork(want: context, package: code.package)
+        env.bind(:array, '_', PerlArray.new(arguments))
+        result = catch(:peruby_return) { code.body.run(env, context) }
+        if result.is_a?(GotoRequest)
+          code = result.code
+          next
+        end
+        return context == :list ? Array(result).map(&:copy) : result
+      end
+    end
+
+    def register_object(reference)
+      @objects[reference] = true
+    end
+
+    def release(reference)
+      destroy(reference) if @refcount
+    end
+
+    def shutdown
+      @objects.each_key { |reference| destroy(reference) }
+    end
+
+    def destroy(reference)
+      return unless reference.is_a?(Ref) && reference.blessed
+      return if @destroyed[reference]
+
+      @destroyed[reference] = true
+      entry = @mro.resolve(reference.blessed, 'DESTROY')
+      call(entry.last, [Scalar.new(reference)], :void) if entry
     end
   end
 end

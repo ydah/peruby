@@ -6,7 +6,7 @@ class Peruby::Parser::Grammar
         SCALAR_DEREF ARRAY_DEREF HASH_DEREF CODE_DEREF
         SCALAR_DEREF_OPEN ARRAY_DEREF_OPEN HASH_DEREF_OPEN CODE_DEREF_OPEN
         HASHREF_LBRACE SUBSCRIPT_LBRACE FILEHANDLE
-        PRINT MY OUR LOCAL STATE RETURN IF ELSIF ELSE UNLESS WHILE UNTIL SUB SUB_NAME FOR FOREACH
+        PRINT MY OUR LOCAL STATE RETURN IF ELSIF ELSE UNLESS WHILE UNTIL SUB SUB_NAME FOR FOREACH PACKAGE GOTO
         ASSIGNOP POW REPEAT EQ NE LE GE CMP SEQ SNE SLT SGT SLE SGE SCMP
         ANDAND OROR DORDOR AND OR XOR NOT MATCHOP NOTMATCHOP DOTDOT DOTDOTDOT
         INC DEC REFGEN ARROW
@@ -45,9 +45,12 @@ class Peruby::Parser::Grammar
       : ';' { result = node(:Nop, token: val[0]) }
       | expr ';' { result = val[0] }
       | MY variable initializer_opt ';' { result = node(:My, val[1], val[2], token: val[0]) }
+      | OUR variable initializer_opt ';' { result = node(:Our, package_variable(val[1]), val[2], token: val[0]) }
+      | PACKAGE package_name ';' { @package = val[1]; result = node(:Nop, token: val[0]) }
       | RETURN expr_opt ';' { result = node(:Return, val[1], token: val[0]) }
+      | GOTO CODE_VAR ';' { result = node(:Goto, val[1].value, token: val[0]) }
       | PRINT filehandle_opt expr_opt ';' { result = node(:Print, val[1], val[2], token: val[0]) }
-      | SUB SUB_NAME block { result = node(:SubDef, val[1].value, val[2], token: val[0]) }
+      | SUB SUB_NAME block { result = node(:SubDef, qualify(val[1].value), val[2], token: val[0]) }
       | FOR MY SCALAR_VAR '(' expr ')' block { result = node(:ForEach, variable(:scalar, val[2]), val[4], val[6], token: val[0]) }
       | FOREACH MY SCALAR_VAR '(' expr ')' block { result = node(:ForEach, variable(:scalar, val[2]), val[4], val[6], token: val[0]) }
       | MY '(' expr ')' initializer_opt ';' { result = node(:My, ensure_list(val[2]), val[4], token: val[0]) }
@@ -142,6 +145,7 @@ class Peruby::Parser::Grammar
       | postfix ARROW SUBSCRIPT_LBRACE expr RBRACE { result = node(:Element, val[0], val[3], :hash, true, token: token_of(val[0])) }
       | postfix ARROW BAREWORD '(' expr_opt ')' { result = node(:MethodCall, val[0], val[2].value, list_items(val[4]), token: token_of(val[0])) }
       | postfix ARROW FUNC '(' expr_opt ')' { result = node(:MethodCall, val[0], val[2].value, list_items(val[4]), token: token_of(val[0])) }
+      | postfix ARROW PACKAGE_NAME '(' expr_opt ')' { result = node(:MethodCall, val[0], val[2].value, list_items(val[4]), token: token_of(val[0])) }
       | postfix ARROW SCALAR_VAR '(' expr_opt ')' { result = node(:MethodCall, val[0], variable(:scalar, val[2]), list_items(val[4]), token: token_of(val[0])) }
       | postfix ARROW '(' expr_opt ')' { result = node(:CodeCall, val[0], list_items(val[3]), token: token_of(val[0])) }
 
@@ -184,6 +188,10 @@ class Peruby::Parser::Grammar
     filehandle_opt
       : /* empty */ { result = nil }
       | FILEHANDLE { result = val[0].value }
+
+    package_name
+      : BAREWORD { result = val[0].value }
+      | PACKAGE_NAME { result = val[0].value }
   end
 
 ---- header
@@ -198,8 +206,17 @@ end
 
 ---- inner
 def parse(source, file: '-e', known_subs: {})
+  @package = 'main'
   @tokens = Lexer.new(source, file:, known_subs:).each
   do_parse
+end
+
+def qualify(name)
+  @package == 'main' || name.include?('::') ? name : "#{@package}::#{name}"
+end
+
+def package_variable(variable)
+  Node::Variable.new(variable.sigil, qualify(variable.name), variable.file, variable.line)
 end
 
 def next_token

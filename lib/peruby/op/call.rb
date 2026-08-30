@@ -10,7 +10,8 @@ module Peruby
       end
 
       def run(env, _context)
-        code = Code.new(@name, @body, env.capture)
+        package = @name.include?('::') ? @name.rpartition('::').first : env.package
+        code = Code.new(@name, @body, env.capture, package)
         env.runtime.stash.glob(@name).code = code
         code
       end
@@ -23,7 +24,7 @@ module Peruby
       end
 
       def run(env, context)
-        code = Code.new(nil, @body, env.capture)
+        code = Code.new(nil, @body, env.capture, env.package)
         value = Ref.new(code)
         context == :list ? [Scalar.new(value)] : value
       end
@@ -125,6 +126,108 @@ module Peruby
         return values.map { |value| Scalar.new(value) } if context == :list
 
         values.last
+      end
+    end
+
+    # Blesses an existing reference into a package.
+    class Bless < Base
+      def initialize(arguments)
+        @arguments = arguments
+      end
+
+      def run(env, context)
+        reference = @arguments.first&.run(env, :scalar)
+        raise PerlError, 'Blessing non-reference value' unless reference.is_a?(Ref)
+
+        package = @arguments[1] ? Conv.to_str(@arguments[1].run(env, :scalar)) : env.package
+        reference.blessed = package
+        env.runtime.register_object(reference)
+        context == :list ? [Scalar.new(reference)] : reference
+      end
+    end
+
+    # Object or class method invocation through Perl's package MRO.
+    class MethodCall < Base
+      def initialize(receiver, name, arguments)
+        @receiver = receiver
+        @name = name
+        @arguments = arguments
+      end
+
+      def run(env, context)
+        receiver = @receiver.run(env, :scalar)
+        method = method_name(env)
+        if method.is_a?(Code)
+          arguments = [Scalar.new(receiver), *@arguments.argument_cells(env)]
+          return env.runtime.call(method, arguments, context)
+        end
+        return universal(receiver, method, env, context) if %w[isa DOES can VERSION].include?(method)
+
+        package = receiver.is_a?(Ref) ? receiver.blessed : Conv.to_str(receiver)
+        raise PerlError, "Can't call method #{method} on unblessed reference" if package.nil?
+
+        super_from = method.start_with?('SUPER::') ? env.package : nil
+        method = method.delete_prefix('SUPER::')
+        _, code = env.runtime.mro.resolve(package, method, super_from:)
+        raise PerlError, "Can't locate object method #{method} via package #{package}" unless code
+
+        arguments = [Scalar.new(receiver), *@arguments.argument_cells(env)]
+        env.runtime.call(code, arguments, context)
+      end
+
+      private
+
+      def method_name(env)
+        return @name unless @name.respond_to?(:run)
+
+        value = @name.run(env, :scalar)
+        return value.target if value.is_a?(Ref) && value.kind == 'CODE'
+
+        Conv.to_str(value)
+      end
+
+      def universal(receiver, method, env, context)
+        package = receiver.is_a?(Ref) ? receiver.blessed : Conv.to_str(receiver)
+        argument = @arguments.run(env, :scalar)
+        value = case method
+                when 'isa', 'DOES' then env.runtime.mro.isa?(package, Conv.to_str(argument)) ? 1 : ''
+                when 'can' then can(package, Conv.to_str(argument), env)
+                when 'VERSION' then env.fetch(:scalar, "#{package}::VERSION").get
+                end
+        context == :list ? [Scalar.new(value)] : value
+      end
+
+      def can(package, method, env)
+        entry = env.runtime.mro.resolve(package, method)
+        entry && Ref.new(entry.last)
+      end
+    end
+
+    # Tail-call style goto &sub preserving the current @_ cells.
+    class Goto < Base
+      def initialize(name)
+        @name = name
+      end
+
+      def run(env, _context)
+        code = env.runtime.stash.glob(@name).code || env.runtime.stash.glob("#{env.package}::#{@name}").code
+        raise PerlError, "Undefined subroutine &#{@name} called" unless code
+
+        throw :peruby_return, GotoRequest.new(code)
+      end
+    end
+
+    # undef with optional deterministic blessed-reference release.
+    class Undef < Base
+      def initialize(expression)
+        @expression = expression
+      end
+
+      def run(env, _context)
+        cell = @expression.lvalue(env, :scalar)
+        env.runtime.release(cell.get)
+        cell.set(nil)
+        nil
       end
     end
   end

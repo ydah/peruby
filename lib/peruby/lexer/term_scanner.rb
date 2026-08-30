@@ -113,7 +113,7 @@ module Peruby
         @condition_pending = true if %i[IF ELSIF UNLESS WHILE UNTIL FOR FOREACH].include?(type)
 
         operators = %i[IF UNLESS WHILE UNTIL FOR FOREACH RETURN MY OUR LOCAL STATE PRINT PRINTF SAY LISTOP
-                       NAMED_UNARY NOT]
+                       NAMED_UNARY NOT GOTO]
         if operators.include?(type) || operator_type?(type)
           @indirect_print = true if %i[PRINT PRINTF SAY].include?(type)
           @state.operator!

@@ -187,5 +187,30 @@ module Peruby
         context == :list ? targets : values.size
       end
     end
+
+    # Package variable declaration through our.
+    class GlobalDeclare < Base
+      def initialize(sigil, name, initializer)
+        @sigil = sigil
+        @name = name
+        @initializer = initializer
+      end
+
+      def run(env, context)
+        target = env.fetch(@sigil, @name)
+        return target.get unless @initializer
+
+        values = @initializer.run(env, @sigil == :scalar ? :scalar : :list)
+        if target.is_a?(Scalar)
+          target.set(values)
+        elsif target.is_a?(PerlArray)
+          target.cells.replace(values.map(&:copy))
+        else
+          target.cells.clear
+          values.each_slice(2) { |key, value| target.slot(Conv.to_str(key&.get)).set(value&.get) }
+        end
+        context == :list && target.respond_to?(:list) ? target.list : values
+      end
+    end
   end
 end

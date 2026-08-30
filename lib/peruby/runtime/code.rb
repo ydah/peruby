@@ -2,5 +2,6 @@
 
 module Peruby
   # Compiled Perl subroutine and its captured lexical environment.
-  Code = Data.define(:name, :body, :environment)
+  Code = Data.define(:name, :body, :environment, :package)
+  GotoRequest = Data.define(:code)
 end

@@ -57,5 +57,7 @@ module Peruby
     define :Dereference, :kind, :name
     define :DereferenceExpr, :kind, :expression
     define :Group, :expression
+    define :Our, :variable, :initializer
+    define :Goto, :name
   end
 end

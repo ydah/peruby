@@ -59,6 +59,11 @@ module Peruby
       Op::DeclareList.new(variables, initializer)
     end
 
+    def compile_our(node)
+      initializer = node.initializer && compile(node.initializer)
+      Op::GlobalDeclare.new(node.variable.sigil, node.variable.name, initializer)
+    end
+
     def compile_if(node)
       otherwise = node.else_block && compile(node.else_block)
       Op::Conditional.new(compile(node.condition), compile(node.then_block), otherwise)
@@ -78,6 +83,8 @@ module Peruby
       end
       return Op::Exists.new(compile(node.arguments.first)) if node.name == 'exists'
       return Op::Delete.new(compile(node.arguments.first)) if node.name == 'delete'
+      return Op::Bless.new(node.arguments.map { |item| compile(item) }) if node.name == 'bless'
+      return Op::Undef.new(compile(node.arguments.first)) if node.name == 'undef'
 
       Op::Call.new(node.name, Op::List.new(node.arguments.map { |item| compile(item) }))
     end
@@ -93,7 +100,14 @@ module Peruby
       Op::CodeCall.new(compile(node.receiver), Op::List.new(node.arguments.map { |item| compile(item) }))
     end
 
+    def compile_method_call(node)
+      name = node.name.is_a?(Node::Variable) ? compile(node.name) : node.name
+      arguments = Op::List.new(node.arguments.map { |item| compile(item) })
+      Op::MethodCall.new(compile(node.receiver), name, arguments)
+    end
+
     def compile_return(node) = Op::Return.new(node.expression && compile(node.expression))
+    def compile_goto(node) = Op::Goto.new(node.name)
 
     def compile_for_each(node)
       Op::ForEach.new(node.variable.sigil, node.variable.name, compile(node.list), compile(node.body))

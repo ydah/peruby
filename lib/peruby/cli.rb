@@ -40,6 +40,7 @@ module Peruby
         options.on('-e CODE', 'Execute one line of program') { |code| @code = code }
         options.on('-E CODE', 'Execute one line with features enabled') { |code| @code = code }
         options.on('-c', 'Check syntax only') { @check = true }
+        options.on('--refcount', 'Run DESTROY when tracked references are released') { @refcount = true }
       end
     end
 
@@ -60,7 +61,8 @@ module Peruby
       raise CompileError, 'no program supplied' unless file
 
       source = @code || File.read(file)
-      unit = CompileUnit.new(runtime: Runtime.new(stdout: @out), file:)
+      runtime = Runtime.new(stdout: @out, refcount: @refcount)
+      unit = CompileUnit.new(runtime:, file:)
       operation = unit.compile(source)
       if @check
         @out.puts "#{file} syntax OK"
@@ -68,6 +70,8 @@ module Peruby
         operation.run(unit.runtime.env, :void)
       end
       0
+    ensure
+      runtime&.shutdown
     end
   end
 end

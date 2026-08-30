@@ -3,12 +3,13 @@
 module Peruby
   # Runtime lexical environment and package fallback.
   class Env
-    attr_reader :runtime, :want
+    attr_reader :runtime, :want, :package
 
-    def initialize(runtime, scopes: nil, want: :void)
+    def initialize(runtime, scopes: nil, want: :void, package: 'main')
       @runtime = runtime
       @scopes = scopes || [{}]
       @want = want
+      @package = package
     end
 
     def with_scope(&)
@@ -26,12 +27,12 @@ module Peruby
       @scopes.last[[sigil, name]] = value
     end
 
-    def fork(want: :void)
-      self.class.new(@runtime, scopes: @scopes.map(&:dup) << {}, want:)
+    def fork(want: :void, package: @package)
+      self.class.new(@runtime, scopes: @scopes.map(&:dup) << {}, want:, package:)
     end
 
     def capture
-      self.class.new(@runtime, scopes: @scopes.map(&:dup), want: @want)
+      self.class.new(@runtime, scopes: @scopes.map(&:dup), want: @want, package: @package)
     end
 
     def fetch(sigil, name)
