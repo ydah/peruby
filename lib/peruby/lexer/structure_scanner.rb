@@ -23,8 +23,15 @@ module Peruby
       end
 
       def bracket_kind(character)
+        return arrow_bracket(character) if @after_arrow && '[{'.include?(character)
+
         return [@state.expect == :operator ? :subscript : :anon_array, :'['] if character == '['
-        return [:paren, :'('] if character == '('
+
+        if character == '('
+          kind = @condition_pending ? :condition : :paren
+          @condition_pending = false
+          return [kind, :'(']
+        end
         return %i[deref_block {] if @indirect_print
         return %i[subscript SUBSCRIPT_LBRACE] if @state.expect == :operator
         return %i[block {] if @state.expect == :block
@@ -33,10 +40,21 @@ module Peruby
         [hash ? :anon_hash : :block, hash ? :HASHREF_LBRACE : :'{']
       end
 
+      def arrow_bracket(character)
+        @after_arrow = false
+        character == '[' ? [:subscript, :'['] : %i[subscript SUBSCRIPT_LBRACE]
+      end
+
       def close_bracket(character)
         frame = @state.pop(character)
         advance(character)
-        frame.kind == :block ? @state.statement! : @state.term!
+        if frame.kind == :block
+          @state.statement!
+        elsif frame.kind == :condition
+          @state.block!
+        else
+          @state.term!
+        end
         [character.to_sym, character]
       end
 
@@ -52,6 +70,7 @@ module Peruby
 
         advance(operator)
         type = OPERATORS.fetch(operator)
+        @after_arrow = true if type == :ARROW
         type == :';' ? @state.statement! : operator_term_transition(type)
         [type, operator]
       end

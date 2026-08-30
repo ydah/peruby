@@ -1,16 +1,226 @@
 # frozen_string_literal: true
 
 class Peruby::Parser::Grammar
-  token EOF
+  token NUMBER VERSION STRING ISTRING BAREWORD PACKAGE_NAME FUNC
+        SCALAR_VAR ARRAY_VAR HASH_VAR CODE_VAR GLOB_VAR SPECIAL_VAR ARRAY_LAST SCALAR_DEREF
+        HASHREF_LBRACE SUBSCRIPT_LBRACE FILEHANDLE
+        PRINT MY OUR LOCAL STATE RETURN IF ELSIF ELSE UNLESS WHILE UNTIL
+        ASSIGNOP POW REPEAT EQ NE LE GE CMP SEQ SNE SLT SGT SLE SGE SCMP
+        ANDAND OROR DORDOR AND OR XOR NOT MATCHOP NOTMATCHOP DOTDOT DOTDOTDOT
+        INC DEC REFGEN ARROW
+        LBRACE RBRACE
+
+  # perldoc perlop: Terms and List Operators through logical or/xor, highest first.
+  prechigh
+    right POW
+    right '!' '~' UMINUS REFGEN
+    left '*' '/' '%' REPEAT
+    left '+' '-' '.'
+    left '<' '>' LE GE SLT SGT SLE SGE
+    left EQ NE CMP SEQ SNE SCMP
+    left ANDAND
+    left OROR DORDOR
+    nonassoc DOTDOT DOTDOTDOT
+    right '?' ':'
+    right '=' ASSIGNOP
+    left ','
+    right NOT
+    left AND
+    left OR XOR
+  preclow
 
   rule
-    program: /* empty */ { result = nil }
+    program
+      : stmtseq { result = node(:Program, val[0], token: first_token(val[0])) }
+
+    stmtseq
+      : /* empty */ { result = [] }
+      | stmtseq statement { result = val[0] << val[1] }
+
+    statement
+      : ';' { result = node(:Nop, token: val[0]) }
+      | expr ';' { result = val[0] }
+      | MY variable initializer_opt ';' { result = node(:My, val[1], val[2], token: val[0]) }
+      | RETURN expr_opt ';' { result = node(:Return, val[1], token: val[0]) }
+      | PRINT filehandle_opt expr_opt ';' { result = node(:Print, val[1], val[2], token: val[0]) }
+      | if_statement
+      | while_statement
+      | block
+
+    initializer_opt
+      : /* empty */ { result = nil }
+      | '=' assignment { result = val[1] }
+
+    if_statement
+      : IF '(' expr ')' block else_opt { result = node(:If, val[2], val[4], val[5], token: val[0]) }
+      | UNLESS '(' expr ')' block else_opt { result = node(:If, node(:Unary, :not, val[2], token: val[0]), val[4], val[5], token: val[0]) }
+
+    else_opt
+      : /* empty */ { result = nil }
+      | ELSE block { result = val[1] }
+      | ELSIF '(' expr ')' block else_opt { result = node(:If, val[2], val[4], val[5], token: val[0]) }
+
+    while_statement
+      : WHILE '(' expr ')' block { result = node(:While, val[2], val[4], false, token: val[0]) }
+      | UNTIL '(' expr ')' block { result = node(:While, val[2], val[4], true, token: val[0]) }
+
+    block
+      : LBRACE stmtseq RBRACE { result = node(:Block, val[1], token: val[0]) }
+
+    expr_opt
+      : /* empty */ { result = nil }
+      | expr
+
+    expr
+      : assignment
+      | expr ',' assignment { result = append_list(val[0], val[2]) }
+
+    assignment
+      : ternary
+      | unary '=' assignment { result = node(:Assign, :'=', val[0], val[2], token: token_of(val[0])) }
+      | unary ASSIGNOP assignment { result = node(:Assign, val[1].value.to_sym, val[0], val[2], token: val[1]) }
+
+    ternary
+      : binary
+      | binary '?' assignment ':' assignment { result = node(:Ternary, val[0], val[2], val[4], token: token_of(val[0])) }
+
+    binary
+      : unary
+      | binary '+' binary { result = binary(:+, val) }
+      | binary '-' binary { result = binary(:-, val) }
+      | binary '*' binary { result = binary(:*, val) }
+      | binary '/' binary { result = binary(:divide, val) }
+      | binary '%' binary { result = binary(:modulo, val) }
+      | binary '.' binary { result = binary(:concat, val) }
+      | binary POW binary { result = binary(:pow, val) }
+      | binary REPEAT binary { result = binary(:repeat, val) }
+      | binary EQ binary { result = binary(:num_eq, val) }
+      | binary NE binary { result = binary(:num_ne, val) }
+      | binary '<' binary { result = binary(:num_lt, val) }
+      | binary '>' binary { result = binary(:num_gt, val) }
+      | binary LE binary { result = binary(:num_le, val) }
+      | binary GE binary { result = binary(:num_ge, val) }
+      | binary CMP binary { result = binary(:num_cmp, val) }
+      | binary SEQ binary { result = binary(:str_eq, val) }
+      | binary SNE binary { result = binary(:str_ne, val) }
+      | binary SLT binary { result = binary(:str_lt, val) }
+      | binary SGT binary { result = binary(:str_gt, val) }
+      | binary SLE binary { result = binary(:str_le, val) }
+      | binary SGE binary { result = binary(:str_ge, val) }
+      | binary SCMP binary { result = binary(:str_cmp, val) }
+      | binary ANDAND binary { result = binary(:and, val) }
+      | binary OROR binary { result = binary(:or, val) }
+      | binary DORDOR binary { result = binary(:defined_or, val) }
+      | binary DOTDOT binary { result = binary(:range, val) }
+
+    unary
+      : postfix
+      | '-' unary =UMINUS { result = node(:Unary, :negate, val[1], token: val[0]) }
+      | '+' unary =UMINUS { result = node(:Unary, :positive, val[1], token: val[0]) }
+      | '!' unary { result = node(:Unary, :not, val[1], token: val[0]) }
+      | NOT unary { result = node(:Unary, :not, val[1], token: val[0]) }
+      | '~' unary { result = node(:Unary, :bit_not, val[1], token: val[0]) }
+      | REFGEN unary { result = node(:Unary, :reference, val[1], token: val[0]) }
+
+    postfix
+      : term
+      | postfix '[' expr ']' { result = node(:Element, val[0], val[2], :array, token: token_of(val[0])) }
+      | postfix SUBSCRIPT_LBRACE expr RBRACE { result = node(:Element, val[0], val[2], :hash, token: token_of(val[0])) }
+      | postfix ARROW '[' expr ']' { result = node(:Element, val[0], val[3], :array, token: token_of(val[0])) }
+      | postfix ARROW SUBSCRIPT_LBRACE expr RBRACE { result = node(:Element, val[0], val[3], :hash, token: token_of(val[0])) }
+      | postfix ARROW BAREWORD '(' expr_opt ')' { result = node(:MethodCall, val[0], val[2].value, list_items(val[4]), token: token_of(val[0])) }
+      | postfix ARROW FUNC '(' expr_opt ')' { result = node(:MethodCall, val[0], val[2].value, list_items(val[4]), token: token_of(val[0])) }
+      | postfix ARROW SCALAR_VAR '(' expr_opt ')' { result = node(:MethodCall, val[0], variable(:scalar, val[2]), list_items(val[4]), token: token_of(val[0])) }
+
+    term
+      : NUMBER { result = node(:Literal, val[0].value, token: val[0]) }
+      | VERSION { result = node(:Literal, val[0].value, token: val[0]) }
+      | STRING { result = node(:Literal, literal_value(val[0]), token: val[0]) }
+      | ISTRING { result = node(:Literal, val[0].value, token: val[0]) }
+      | BAREWORD { result = node(:Literal, val[0].value, token: val[0]) }
+      | PACKAGE_NAME { result = node(:Literal, val[0].value, token: val[0]) }
+      | variable
+      | '(' expr ')' { result = val[1] }
+      | '[' expr_opt ']' { result = node(:ArrayLiteral, list_items(val[1]), token: val[0]) }
+      | HASHREF_LBRACE expr_opt RBRACE { result = node(:HashLiteral, list_items(val[1]), token: val[0]) }
+      | FUNC '(' expr_opt ')' { result = node(:Call, val[0].value, list_items(val[2]), token: val[0]) }
+
+    variable
+      : SCALAR_VAR { result = variable(:scalar, val[0]) }
+      | ARRAY_VAR { result = variable(:array, val[0]) }
+      | HASH_VAR { result = variable(:hash, val[0]) }
+      | CODE_VAR { result = variable(:code, val[0]) }
+      | GLOB_VAR { result = variable(:glob, val[0]) }
+      | SPECIAL_VAR { result = variable(:scalar, val[0]) }
+      | ARRAY_LAST { result = variable(:array_last, val[0]) }
+
+    filehandle_opt
+      : /* empty */ { result = nil }
+      | FILEHANDLE { result = val[0].value }
   end
 
 ---- header
-require "racc/parser"
+require 'racc/parser'
+require_relative '../node'
+require_relative '../lexer'
 
 module Peruby
   module Parser
   end
+end
+
+---- inner
+def parse(source, file: '-e', known_subs: {})
+  @tokens = Lexer.new(source, file:, known_subs:).each
+  do_parse
+end
+
+def next_token
+  token = @tokens.next
+  type = { :'{' => :LBRACE, :'}' => :RBRACE }.fetch(token.type, token.type)
+  type = type.to_s if type.to_s.length == 1
+  [type, token]
+rescue StopIteration
+  [false, false]
+end
+
+def on_error(_token_id, token, _stack)
+  near = token ? token.value.inspect : 'EOF'
+  line = token&.line || 1
+  raise CompileError, "syntax error at #{token&.file || '-e'} line #{line}, near #{near}"
+end
+
+def node(name, *values, token:)
+  Node.const_get(name).new(*values, token&.file, token&.line)
+end
+
+def variable(sigil, token)
+  node(:Variable, sigil, token.value, token:)
+end
+
+def binary(operator, values)
+  node(:Binary, operator, values[0], values[2], token: token_of(values[0]))
+end
+
+def append_list(left, right)
+  items = left.is_a?(Node::List) ? left.items : [left]
+  node(:List, items + [right], token: token_of(left))
+end
+
+def list_items(value)
+  return [] unless value
+
+  value.is_a?(Node::List) ? value.items : [value]
+end
+
+def literal_value(token)
+  token.value.is_a?(Lexer::Quote) ? token.value.parts.first : token.value
+end
+
+def token_of(value)
+  Struct.new(:file, :line).new(value.file, value.line)
+end
+
+def first_token(values)
+  values.empty? ? nil : token_of(values.first)
 end

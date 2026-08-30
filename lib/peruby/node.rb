@@ -1,0 +1,49 @@
+# frozen_string_literal: true
+
+module Peruby
+  # Syntax tree node types.
+  module Node
+    # Recursive S-expression conversion shared by all immutable nodes.
+    module SExpression
+      def to_sexp
+        name = self.class.name.split('::').last.gsub(/([a-z\d])([A-Z])/, '\\1_\\2').downcase.to_sym
+        values = members.reject { |member| %i[file line].include?(member) }.map { |member| sexp(public_send(member)) }
+        [name, *values]
+      end
+
+      private
+
+      def sexp(value)
+        return value.to_sexp if value.respond_to?(:to_sexp)
+        return value.map { |item| sexp(item) } if value.is_a?(Array)
+
+        value
+      end
+    end
+
+    def self.define(name, *members)
+      const_set(name, Data.define(*members, :file, :line) { include SExpression })
+    end
+
+    define :Program, :statements
+    define :Nop
+    define :Literal, :value
+    define :Variable, :sigil, :name
+    define :Unary, :operator, :expression
+    define :Binary, :operator, :left, :right
+    define :Ternary, :condition, :true_expression, :false_expression
+    define :Assign, :operator, :left, :right
+    define :List, :items
+    define :Block, :statements
+    define :If, :condition, :then_block, :else_block
+    define :While, :condition, :body, :until_loop
+    define :My, :variable, :initializer
+    define :Return, :expression
+    define :Print, :handle, :arguments
+    define :Call, :name, :arguments
+    define :Element, :container, :key, :kind
+    define :MethodCall, :receiver, :name, :arguments
+    define :ArrayLiteral, :items
+    define :HashLiteral, :items
+  end
+end

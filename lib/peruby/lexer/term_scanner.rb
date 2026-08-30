@@ -71,6 +71,7 @@ module Peruby
 
         advance(word)
         type = word_type(word)
+        @after_arrow = false
         transition_word(type)
         [type, word]
       end
@@ -88,7 +89,9 @@ module Peruby
 
       def transition_word(type)
         @indirect_print = false if type == :FILEHANDLE
-        return @state.block! if %i[ELSE ELSIF DO SUB BEGIN END MAP GREP SORT].include?(type)
+        return @state.block! if %i[ELSE DO SUB BEGIN END MAP GREP SORT].include?(type)
+
+        @condition_pending = true if %i[IF ELSIF UNLESS WHILE UNTIL FOR FOREACH].include?(type)
 
         operators = %i[IF UNLESS WHILE UNTIL FOR FOREACH RETURN MY OUR LOCAL STATE PRINT PRINTF SAY LISTOP
                        NAMED_UNARY NOT]

@@ -18,6 +18,7 @@ module Peruby
       parser.parse!(@argv)
       return 0 if @shown_version
       return dump_tokens if @dump_tokens
+      return dump_ast if @dump_ast
 
       raise CompileError, 'no program supplied'
     rescue OptionParser::ParseError, CompileError => e
@@ -35,12 +36,19 @@ module Peruby
           @shown_version = true
         end
         options.on('--dump-tokens', 'Print lexer tokens') { @dump_tokens = true }
+        options.on('--dump-ast', 'Print the syntax tree') { @dump_ast = true }
       end
     end
 
     def dump_tokens
       file = @argv.shift or raise CompileError, 'no program file supplied'
       Lexer.new(File.read(file), file:).each { |token| @out.puts token }
+      0
+    end
+
+    def dump_ast
+      file = @argv.shift or raise CompileError, 'no program file supplied'
+      @out.puts Parser.parse(File.read(file), file:).to_sexp.inspect
       0
     end
   end

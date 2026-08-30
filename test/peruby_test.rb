@@ -27,4 +27,15 @@ class PerubyTest < Minitest::Test
       assert_match(/NUMBER 1/, output.string)
     end
   end
+
+  def test_cli_dumps_ast
+    Tempfile.create(['program', '.pl']) do |file|
+      file.write('1 + 2;')
+      file.flush
+      output = StringIO.new
+
+      assert_equal 0, Peruby::CLI.run(['--dump-ast', file.path], out: output)
+      assert_match(/\[:binary, :\+/, output.string)
+    end
+  end
 end
