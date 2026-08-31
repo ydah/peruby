@@ -8,13 +8,11 @@ GRAMMAR_Y = 'lib/peruby/parser/grammar.y'
 GRAMMAR_RB = 'lib/peruby/parser/grammar.rb'
 GRAMMAR_OUTPUT = 'tmp/grammar.output'
 
-file GRAMMAR_RB => GRAMMAR_Y do |task|
-  mkdir_p 'tmp'
-  sh 'racc', '-F', '-o', task.name, '-v', '-O', GRAMMAR_OUTPUT, GRAMMAR_Y
-end
-
 desc 'Generate the parser'
-task parser: GRAMMAR_RB
+task :parser do
+  mkdir_p 'tmp'
+  sh 'racc', '-F', '-o', GRAMMAR_RB, '-v', '-O', GRAMMAR_OUTPUT, GRAMMAR_Y
+end
 
 namespace :grammar do
   desc 'Check that the generated grammar has no undocumented conflicts'
