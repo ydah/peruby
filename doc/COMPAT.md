@@ -4,7 +4,7 @@ Measured on 2026-08-31 by comparing each output line with the system Perl.
 
 ## Oracle corpus
 
-All 616 scripts pass against the system Perl (100%). The corpus covers context,
+All 617 scripts pass against the system Perl (100%). The corpus covers context,
 regexes, formatting, sorting, references, objects, I/O, numeric/string behavior,
 and dynamic scoping.
 

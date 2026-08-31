@@ -505,7 +505,7 @@ def node(name, *values, token:)
     values[1] << Node::Literal.new(@package, token&.file, token&.line)
   end
   result = Node.const_get(name).new(*values, token&.file, token&.line)
-  @unit&.predeclare(result) if name == :My
+  @unit&.predeclare(result) if %i[My State].include?(name)
   result
 end
 

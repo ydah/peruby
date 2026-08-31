@@ -115,7 +115,8 @@ module Peruby
     def compile_state(node)
       raise CompileError, 'state list declarations are not supported' unless node.variable.is_a?(Node::Variable)
 
-      Op::State.new(node.variable.sigil, node.variable.name, node.initializer && compile(node.initializer))
+      value = @predeclared&.[](node)&.first
+      Op::State.new(node.variable.sigil, node.variable.name, node.initializer && compile(node.initializer), value)
     end
 
     def compile_our(node)

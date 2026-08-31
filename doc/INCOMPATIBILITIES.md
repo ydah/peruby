@@ -25,6 +25,6 @@ for the reproducible reports.
 | Runtime error locations | Perl-shaped `at FILE line N.` output is emitted, but runtime line tracking currently reports line 1 | Use stack-free messages only for compatibility checks |
 | CPAN ecosystem | The five P14-03 upstream suites currently pass 0/123 files | L5 work; core-module substitutes remain available |
 
-All 616 scripts in the current oracle corpus match Perl. The remaining rows are
+All 617 scripts in the current oracle corpus match Perl. The remaining rows are
 outside that measured corpus or are architectural differences that cannot be
 removed by output-level compatibility tests.

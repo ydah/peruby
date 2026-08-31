@@ -62,6 +62,7 @@ module Peruby
     end
 
     def predeclare(node)
+      # perlmod: BEGIN runs immediately and can see lexicals declared before it.
       variables = node.variable.is_a?(Node::Variable) ? [node.variable] : node.variable.items
       values = variables.map { |variable| empty_value(variable.sigil) }
       variables.zip(values) do |variable, value|

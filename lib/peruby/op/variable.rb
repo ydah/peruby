@@ -335,10 +335,11 @@ module Peruby
 
     # Persistent lexical declaration, scoped independently for each closure.
     class State < Base
-      def initialize(sigil, name, initializer)
+      def initialize(sigil, name, initializer, predeclared = nil)
         @sigil = sigil
         @name = name
         @initializer = initializer
+        @predeclared = predeclared
         @values = ObjectSpace::WeakMap.new
       end
 
@@ -346,7 +347,7 @@ module Peruby
         owner = env.state_owner || env.runtime
         value = @values[owner]
         unless value
-          value = empty_value
+          value = initial_value(owner)
           initialize_value(value, env)
           @values[owner] = value
         end
@@ -358,6 +359,15 @@ module Peruby
 
       private
 
+      def initial_value(owner)
+        value = @predeclared
+        @predeclared = nil
+        # perlsub: cloned anonymous closures do not retain the compile-time state pad.
+        return value if value && (!owner.is_a?(Code) || owner.name)
+
+        empty_value
+      end
+
       def empty_value
         { scalar: -> { Scalar.new }, array: -> { PerlArray.new }, hash: -> { PerlHash.new } }.fetch(@sigil).call
       end
@@ -367,8 +377,9 @@ module Peruby
 
         values = @initializer.run(env, @sigil == :scalar ? :scalar : :list)
         return target.set(values) if target.is_a?(Scalar)
-        return target.cells.concat(values.map(&:copy)) if target.is_a?(PerlArray)
+        return target.cells.replace(values.map(&:copy)) if target.is_a?(PerlArray)
 
+        target.cells.clear
         values.each_slice(2) { |key, value| target.slot(Conv.to_str(key&.get)).set(value&.get) }
       end
 

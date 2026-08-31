@@ -66,6 +66,21 @@ class PhaseEvalIntegrationTest < Minitest::Test
     assert_equal 'u33', stdout.string
   end
 
+  def test_begin_shares_named_state_pads_but_anonymous_closures_start_fresh
+    source = <<~PERL
+      use feature qw(state);
+      state $top; BEGIN { $top = 2 }
+      state @items; BEGIN { push @items, 3 }
+      state @reset = (1); BEGIN { push @reset, 9 }
+      sub named { state $value; BEGIN { $value = 4 } defined($value) ? $value : "u" }
+      my $anonymous = sub { state $value; BEGIN { $value = 5 } defined($value) ? $value : "u" };
+      print $top, ":", scalar(@items), ":", $items[0], ":", scalar(@reset), ":", $reset[0],
+            ":", named(), ":", named(), ":", $anonymous->(), ":", $anonymous->();
+    PERL
+
+    assert_equal '2:1:3:1:1:4:4:u:u', execute(source)
+  end
+
   def test_phases_keep_their_compile_time_package
     stdout = StringIO.new
     runtime = Peruby::Runtime.new(stdout:)
