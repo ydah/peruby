@@ -105,14 +105,14 @@ class IoIntegrationTest < Minitest::Test
       File.binwrite(File.join(directory, 'b.bin'), "a\0b")
       stdout = StringIO.new
       source = <<~PERL
-        opendir(my $dh,"#{directory}"); my @entries=readdir($dh); rewinddir($dh);
-        my $first=readdir($dh); closedir($dh); print scalar(@entries),":",$first,":";
+        opendir(my $dh,"#{directory}"); my $before=readdir($dh); my @entries=readdir($dh); rewinddir($dh);
+        my $after=readdir($dh); closedir($dh); print 1+scalar(@entries),":",$before,":",$after,":";
         my @stat=stat("#{directory}/a.txt"); print $stat[7],":",-T "#{directory}/a.txt",-B "#{directory}/b.bin";
       PERL
       Peruby::CompileUnit.new(runtime: Peruby::Runtime.new(stdout:)).run(source)
-      count, first, rest = stdout.string.split(':', 3)
+      count, before, after, rest = stdout.string.split(':', 4)
       assert_operator count.to_i, :>=, 4
-      assert_equal '.', first
+      assert_equal before, after
       assert_equal '4:11', rest
     end
   end

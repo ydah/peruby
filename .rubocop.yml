@@ -5,6 +5,7 @@ AllCops:
   Exclude:
     - "lib/peruby/parser/grammar.rb"
     - "tmp/**/*"
+    - "vendor/**/*"
 
 Layout/LineLength:
   Max: 120
