@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'optparse'
+require 'pp'
 
 module Peruby
   # Command-line entry point for the interpreter.
@@ -14,6 +15,7 @@ module Peruby
       @input = input
       @out = out
       @err = err
+      @debug = ENV.fetch('PERUBY_DEBUG', '').split(',')
     end
 
     def run
@@ -21,6 +23,7 @@ module Peruby
       return 0 if @shown_version
       return dump_tokens if @dump_tokens
       return dump_ast if @dump_ast
+      return dump_ops if @dump_ops
 
       execute
     rescue OptionParser::ParseError => e
@@ -40,7 +43,7 @@ module Peruby
 
     private
 
-    # rubocop:disable-next Metrics/AbcSize
+    # rubocop:disable-next Metrics/AbcSize, Metrics/MethodLength
     def parser
       # rubocop:disable-next Metrics/BlockLength
       OptionParser.new do |options|
@@ -51,6 +54,11 @@ module Peruby
         end
         options.on('--dump-tokens', 'Print lexer tokens') { @dump_tokens = true }
         options.on('--dump-ast', 'Print the syntax tree') { @dump_ast = true }
+        options.on('--dump-ops', 'Print the operation tree') { @dump_ops = true }
+        options.on('--trace-ops', 'Trace operation execution') do
+          @trace_ops = true
+          @interpreter = :tree
+        end
         options.on('-e CODE', 'Execute one line of program') { |code| @code = code }
         options.on('-E CODE', 'Execute one line with features enabled') { |code| @code = code }
         options.on('-c', 'Check syntax only') { @check = true }
@@ -86,11 +94,21 @@ module Peruby
       0
     end
 
+    def dump_ops
+      @file = @argv.shift or raise CompileError, 'no program file supplied'
+      @runtime = Runtime.new(stdin: @input, stdout: @out, stderr: @err)
+      PP.pp(CompileUnit.new(runtime: @runtime, file: @file, interpreter: :tree).compile(File.read(@file)), @out)
+      0
+    ensure
+      @runtime&.shutdown
+    end
+
     def execute
       @file = @code ? '-e' : @argv.shift
       raise CompileError, 'no program supplied' unless @file
 
       source = module_prelude + (@code || File.read(@file))
+      debug_source(source)
       @runtime = Runtime.new(stdin: @input, stdout: @out, stderr: @err, refcount: @refcount)
       configure_runtime
       unit = CompileUnit.new(runtime: @runtime, file: @file, interpreter: @interpreter || :compiled)
@@ -100,11 +118,28 @@ module Peruby
       else
         operation = unit.compile(source)
         @runtime.run_phase(:init)
-        @loop ? run_input_loop(operation) : operation.run(@runtime.env, :void)
+        run_operation(operation)
       end
       0
     ensure
       @runtime&.shutdown
+    end
+
+    def debug_source(source)
+      Lexer.new(source, file: @file).each { |token| @err.puts "lexer #{token}" } if @debug.include?('lexer')
+      @err.puts "parser #{Parser.parse(source, file: @file).to_sexp.inspect}" if @debug.include?('parser')
+    end
+
+    def run_operation(operation)
+      execute = -> { @loop ? run_input_loop(operation) : operation.run(@runtime.env, :void) }
+      return execute.call unless @trace_ops
+
+      trace = TracePoint.new(:call) do |event|
+        next unless event.method_id == :run && event.self.is_a?(Op::Base)
+
+        @err.puts "run #{event.self.class.name.delete_prefix('Peruby::Op::')}"
+      end
+      trace.enable(&execute)
     end
 
     def configure_runtime

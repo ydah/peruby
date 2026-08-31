@@ -27,7 +27,8 @@ peruby -MList::Util=sum -e 'print sum(1, 2, 3);'
 
 Supported command switches include `-e`, `-E`, `-c`, `-I`, `-n`, `-p`, `-l`,
 `-a`, `-F`, `-0`, `-M`, `-m`, and `-s`. Debugging switches include
-`--dump-tokens`, `--dump-ast`, and `--interpreter=tree`.
+`--dump-tokens`, `--dump-ast`, `--dump-ops`, `--trace-ops`, and
+`--interpreter=tree`. Set `PERUBY_DEBUG=lexer,parser` for both front-end traces.
 
 The exact measured scope is in [the compatibility report](doc/COMPAT.md), and
 known differences are listed in [INCOMPATIBILITIES.md](doc/INCOMPATIBILITIES.md).

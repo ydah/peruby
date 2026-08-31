@@ -40,6 +40,33 @@ class PerubyTest < Minitest::Test
     end
   end
 
+  def test_cli_operation_debugging
+    Tempfile.create(['program', '.pl']) do |file|
+      file.write('my $x=1; print $x;')
+      file.flush
+      output = StringIO.new
+      error = StringIO.new
+
+      assert_equal 0, Peruby::CLI.run(['--dump-ops', file.path], out: output)
+      assert_match(/Peruby::Op::Sequence/, output.string)
+      assert_match(/Peruby::Op::Print/, output.string)
+
+      assert_equal 0, Peruby::CLI.run(['--trace-ops', file.path], out: output, err: error)
+      assert_match(/run Sequence/, error.string)
+      assert_match(/run Declare/, error.string)
+
+      previous_debug = ENV.fetch('PERUBY_DEBUG', nil)
+      ENV['PERUBY_DEBUG'] = 'lexer,parser'
+      error.truncate(0)
+      error.rewind
+      assert_equal 0, Peruby::CLI.run([file.path], out: output, err: error)
+      assert_match(/lexer .*MY/, error.string)
+      assert_match(/parser \[:program/, error.string)
+    ensure
+      ENV['PERUBY_DEBUG'] = previous_debug
+    end
+  end
+
   def test_cli_executes_code_and_checks_syntax
     output = StringIO.new
 
