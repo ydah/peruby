@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Run Perl scripts in Ruby | peruby</title>
+  <meta name="description" content="A practical Perl 5 interpreter written in pure Ruby.">
+  <link rel="icon" href="./gem.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header>
+  <nav aria-label="Project">
+    <a class="brand" href="./"><img src="./gem.svg" width="36" height="36" alt="">peruby</a>
+    <a href="https://github.com/ydah/peruby">GitHub <span aria-hidden="true">↗</span></a>
+  </nav>
+</header>
+<main>
+  <div class="intro">
+    <h1>Run Perl scripts in Ruby</h1>
+    <p>A practical Perl 5 interpreter written in pure Ruby.</p>
+    <div class="actions">
+      <a class="primary" href="#start">Get started <span aria-hidden="true">→</span></a>
+      <a href="https://github.com/ydah/peruby#readme">Read the docs</a>
+    </div>
+  </div>
+  <div class="start" id="start">
+    <section>
+      <h2>Quick start</h2>
+      <p>Install from RubyGems with Ruby ≥ 3.2.0.</p>
+      <pre><code>gem install peruby</code></pre>
+      <a href="https://github.com/ydah/peruby#installation">Installation on GitHub</a>
+      <a href="https://rubygems.org/gems/peruby">Releases on RubyGems</a>
+    </section>
+    <section class="example">
+      <h2>Example <small>Shell</small></h2>
+      <pre tabindex="0"><code>peruby script.pl arg1 arg2
+peruby -e 'print "hello\n";'
+peruby -n -l -a -F: -e 'print $F[0];' data.txt
+peruby -MList::Util=sum -e 'print sum(1, 2, 3);'</code></pre>
+      <a href="https://github.com/ydah/peruby#usage">View example on main <span aria-hidden="true">↗</span></a>
+    </section>
+  </div>
+</main>
+<footer>
+  <a href="https://rubygems.org/gems/peruby">RubyGems</a>
+  <a href="https://github.com/ydah/peruby#readme">README</a>
+  <a href="https://github.com/ydah/peruby/issues">Issues</a>
+</footer>
+</body>
+</html>
