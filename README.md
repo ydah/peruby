@@ -1,4 +1,17 @@
-# Peruby
+<h1 align="center">
+  <a href="https://ydah.github.io/peruby/"><img src="docs/gem.svg" width="80" alt=""></a><br>
+  peruby
+</h1>
+
+<p align="center">
+  <a href="https://rubygems.org/gems/peruby"><img src="https://img.shields.io/gem/v/peruby?style=flat-square&amp;label=gem&amp;color=319e8c&amp;logo=rubygems&amp;logoColor=white" alt="RubyGems version"></a>
+  <a href="peruby.gemspec"><img src="https://img.shields.io/badge/Ruby-3.2%2B-cc342d?style=flat-square&amp;logo=ruby&amp;logoColor=white" alt="Ruby &gt;= 3.2.0"></a>
+  <a href="https://github.com/ydah/peruby/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ydah/peruby/ci.yml?style=flat-square&amp;branch=main&amp;label=CI" alt="CI status"></a>
+</p>
+
+<p align="center">
+  <a href="https://ydah.github.io/peruby/">Website</a> · <a href="#installation">Installation</a> · <a href="#usage">Usage</a>
+</p>
 
 Peruby is a Perl 5 interpreter written in pure Ruby. It runs a practical L4
 subset: procedural Perl, regexes, references, file I/O, objects, `use` /
